@@ -237,7 +237,7 @@ mqtt:
   reboot_timeout: 0s
   clean_session: true
   # HA 重启后 MQTT sensor 重新订阅时，若 broker 无 retained 消息会显示「未知」。
-  # 设备一连上 broker 就补一条 idle（retain），保证重新订阅立即拿到状态，与 hmp 同款。
+  # 设备一连上 broker 就补一条 idle（retain），保证重新订阅立即拿到状态（与 HPH 1.0 同款）。
   on_connect:
     # R68/R73：固件上线按 NVS 中的 <mac6> 自动发布 3 个 HA discovery 实体（设备名 HMP MQTT <mac6>），
     #   discovery topic / unique_id / identifiers / state_topic 全部带 <mac6>，两台互不覆盖。
@@ -578,7 +578,7 @@ mqtt:
               - lvgl.page.show: notify_page
 
     # 远程 ASR 入口：HA/NR 发指令原文（PAGE_HOME / LISTEN / SCREEN_SLEEP 等），
-    #   与串口共用 hmp_asr_dispatch（hmp 同款设计）
+    #   与串口共用 hmp_asr_dispatch（沿用 HPH 1.0 同款设计）
     - topic: esphome/+/cmd/asr
       qos: 1
       then:
@@ -1401,8 +1401,8 @@ media_player:
 #   断电冷启动时 ASR-PRO 拉这两脚电平会导致 ESP32 采样错误→boot loop/卡死；
 #   IO43/44 非 strapping，彻底避开。logger 走 USB_SERIAL_JTAG，UART0(IO43/44) 完全空闲。
 #   接线：P2 pin1 +5V→核心板 5V（板载 LDO 降 3.3V）/ pin2 GND / pin3 IO43(TXD0)→核心板 RX / pin4 IO44(RXD0)←核心板 TX
-#   波特率 115200，天问Block 串口输出需设为 115200、指令以 \r 结尾（词表从 hmp 移植）
-#   uart_read_line_sensor 按行收指令；指令表见 hmp hardware/天问ASR-PRO接入方案.md
+#   波特率 115200，天问Block 串口输出需设为 115200、指令以 \r 结尾（词表从 HSR 移植）
+#   uart_read_line_sensor 按行收指令；接线与指令表见 docs/hardware.md
 # ==========================================================
 uart:
   - id: asr_uart
@@ -1465,7 +1465,7 @@ text_sensor:
       name: "WiFi BSSID"
   # ASR-PRO 串口指令（按行收，\r 行尾）。internal 不走 Native API；
   #   指令统一发 MQTT esphome/ha-mobile-panel/asr，HA 侧建 MQTT 实体
-  #   sensor.ha_mobile_panel_mqtt_asr_cmd，NR / 自动化只订阅这一个数据源（与 hmp 一致）
+  #   sensor.ha_mobile_panel_mqtt_asr_cmd，NR / 自动化只订阅这一个数据源（与 HPH 1.0 一致）
   - platform: uart_read_line_sensor
     id: hmp_asr_cmd
     name: "ASR CMD"
@@ -1550,7 +1550,7 @@ switch:
     restore_mode: ALWAYS_OFF
 
 interval:
-  # 心跳：30s 无消息即判离线（HA 侧 online 包据此刷新，与 hmp 同款 30s）
+  # 心跳：30s 无消息即判离线（HA 侧 online 包据此刷新，与 HPH 1.0 同款 30s）
   #   与 hmp 统一：固定 payload=1，纯心跳脉冲；内存观察走 debug sensor 的 Free Heap 实体
   - interval: 30s
     then:
@@ -1731,14 +1731,14 @@ script:
                 media_file: snd_ding
                 announcement: true
 
-  # ASR 指令统一调度：串口 ASR-PRO 与 MQTT cmd/asr 远程入口共用同一套逻辑（移植自 hmp）
+  # ASR 指令统一调度：串口 ASR-PRO 与 MQTT cmd/asr 远程入口共用同一套逻辑（移植自 HPH 1.0）
   #   全量上报 MQTT esphome/ha-mobile-panel/asr；PAGE_* 切页（熄屏先唤醒）；SCREEN_SLEEP 熄屏
   - id: hmp_asr_dispatch
     mode: restart
     parameters:
       asrtext: string
     then:
-      # --- 全量上报 MQTT（不滤行，ASR CMD 实体完整呈现交互过程，与 hmp 一致）---
+      # --- 全量上报 MQTT（不滤行，ASR CMD 实体完整呈现交互过程，与 HPH 1.0 一致）---
       - if:
           condition:
             lambda: 'return asrtext.find_first_not_of(" \r\n\t") != std::string::npos;'
