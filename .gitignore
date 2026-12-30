@@ -1,0 +1,28 @@
+# 密钥与本机配置
+secrets.yaml
+*.secret
+
+# WorkBuddy 内部日志 / 会话数据
+.workbuddy/
+
+# 搜索缓存与临时素材
+searched-images/
+*.miora
+*.tmp
+*.bak
+
+# 开发调试截图（预览模拟器 index.html 保留）
+**/preview/_shot_*.png
+
+# Python / Node 缓存
+__pycache__/
+*.pyc
+*.pyo
+node_modules/
+
+# 成品固件（内嵌编译机的 MQTT broker / 用户名 / 密码，禁止提交到公开仓库；见 hmp_firmware/release/README.md）
+*.factory.bin
+hmp_firmware/release/*.bin
+
+# gen_preview 过程中产生的临时截图
+**/preview/_cur_*.png

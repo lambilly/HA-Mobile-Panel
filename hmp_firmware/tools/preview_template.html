@@ -1,0 +1,2315 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HMP · HA Mobile Panel 2.0 硬件 UI 模拟 · 480×320 · v2.0.0</title>
+<style>
+  /*__FONT_FACES__*/
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  body{font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;background:#0d1119;color:#ffffff;
+       min-height:100vh;display:flex;justify-content:center;align-items:flex-start;gap:30px;padding:26px 20px;flex-wrap:wrap}
+  .stage{display:flex;flex-direction:column;align-items:center;gap:12px}
+  /* 面板外壳：屏幕内容 1:1 为 480×320（与固件 LVGL 坐标一致，rotation 270 后源码坐标仍为 480×320） */
+  .panel{width:504px;height:344px;border-radius:22px;background:#000;padding:12px;position:relative;
+         box-shadow:none}
+  .screen{width:480px;height:320px;border-radius:12px;overflow:hidden;position:relative;background:#0A0F18}
+  #pages{position:absolute;inset:0}
+  .page{position:absolute;inset:0;overflow:hidden;display:none}
+  .page.on{display:block}
+  /* 通用控件（坐标由 JS 按 LVGL align 规则计算） */
+  .w{position:absolute;box-sizing:border-box}
+  .btn{cursor:pointer;overflow:hidden;pointer-events:auto;transition:filter .06s}
+  .btn:active{filter:brightness(1.24)}
+  .obj{pointer-events:none;overflow:hidden}
+  .cont{pointer-events:none;overflow:hidden}
+  .lbl{pointer-events:none;white-space:nowrap;line-height:1.25;font-family:'NotoSC','Microsoft YaHei',sans-serif;font-weight:600;overflow:visible}
+  .lbl.act{pointer-events:auto;cursor:pointer}
+  .lbl.mdi{font-family:'MDI';font-weight:normal;line-height:1}
+  .lbl.wrap{white-space:normal;word-break:break-word;overflow:hidden}
+  .lbl.clip{overflow:hidden;white-space:nowrap}
+  .lbl.dot{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .lbl.tac{text-align:center}
+  .lbl.tar{text-align:right}
+  .img{pointer-events:none;background-size:cover;background-position:center;background-repeat:no-repeat}
+  .slider{pointer-events:auto;cursor:pointer;border-radius:4px;background:#23384F;overflow:visible}
+  .sl_ind{position:absolute;top:0;bottom:0;left:0;border-radius:4px}
+  .sl_kn{position:absolute;top:50%;width:14px;height:14px;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 1px 4px rgba(0,0,0,.5)}
+  .toast{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);background:rgba(10,18,30,.94);border:1px solid #2A5A8C;
+         border-radius:14px;padding:5px 14px;font-size:12px;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
+  .toast.show{opacity:1}
+  /* 顶层层：离线角标（数据帧超时 15s，对应 1.0 基线 board_hmp.yaml top_layer） */
+  #offline{position:absolute;inset:0;display:none;pointer-events:none;z-index:20}
+  #offline.on{display:block}
+  #offline .ot{position:absolute;right:26px;top:2px;font-size:12px;line-height:1.25;font-family:'NotoSC','Microsoft YaHei',sans-serif;font-weight:600;color:#FF5252}
+  #offline .oi{position:absolute;right:9px;top:4px;font-family:'MDI';font-size:12px;line-height:1;color:#FF5252}
+  /* 离线断云只保留首页（第一行 断云/通知/WIFI/电池 组，断云在最左） */
+  #offline .oi,#offline .ot{display:none}
+  #offline .oi-home{position:absolute;left:368px;top:4px;font-family:'MDI';font-size:20px;line-height:1;color:#FF5252}
+  #offline:not(.home) .oi-home{display:none}
+  .cap{font-size:12px;color:#7f8fa6}
+  /* 侧栏 */
+  .side{width:318px;color:#c7d4e6;font-size:13px;line-height:1.85}
+  .side h1{font-size:18px;color:#fff;margin-bottom:4px;font-weight:600}
+  .side .sub{font-size:12px;color:#7f96b4;margin-bottom:4px}
+  .side h3{font-size:13px;color:#7fd6ff;margin:14px 0 6px;font-weight:600}
+  .jump{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+  .jump button{background:#15304f;color:#cfe2ff;border:1px solid #2A5A8C;border-radius:7px;padding:5px 8px;cursor:pointer;font-size:12px}
+  .jump button:active{background:#2A5A8C}
+  .jump button.sel{background:#2bd98b;color:#04140c;border-color:#2bd98b;font-weight:600}
+  .hint{font-size:11px;color:#8fa6c4;background:rgba(20,40,70,.45);border:1px solid #24456e;border-radius:10px;padding:8px 10px;line-height:1.65;margin-top:12px}
+  /* 启动页旋转环：4.5s 一圈（与 HCP 150ms/12° 一致） */
+  @keyframes bootspin{to{transform:rotate(360deg)}}
+  @keyframes mspin{to{transform:rotate(360deg)}} .spin{animation:mspin 6s linear infinite;display:inline-block}
+  #boot_spinner{position:absolute;left:356px;top:156px;width:32px;height:32px;animation:bootspin 4.5s linear infinite;pointer-events:none}
+  #boot_logo{position:absolute;left:88px;top:88px;width:44px;height:44px;pointer-events:none}
+</style>
+</head>
+<body>
+
+<div class="stage">
+  <div class="panel">
+    <div class="screen" id="screen">
+      <div id="wall" style="position:absolute;inset:0;background:#0A0F18;filter:brightness(1.35);pointer-events:none;z-index:0"></div>
+      <div id="wall-tint" style="position:absolute;inset:0;pointer-events:none;z-index:1"></div>
+      <div id="pages" style="z-index:2"></div>
+      <div id="offline"><span class="oi">&#xF1BF6;</span><span class="oi-home">&#xF1BF6;</span></div>
+      <div class="toast" id="toast"></div>
+    </div>
+  </div>
+  <div class="cap">HMP 硬件 UI 1:1 模拟 · 480×320 | v2.0.0 · 20261230-R97 | 点击屏幕交互</div>
+</div>
+
+<aside class="side">
+  <h1>HMP 烧录屏 · 硬件 UI 模拟</h1>
+  <div class="sub">D:/HA Mobile Panel · 480×320 · 固件 <span id="fwver">v2.0.0 · 20261230-R97</span> · 数据为演示值</div>
+  <h3>快速跳页</h3>
+  <div class="jump" id="jump"></div>
+  <h3>状态演示</h3>
+  <div class="jump" id="demo"></div>
+  <h3>壁纸</h3>
+  <div class="jump" id="wpick"></div>
+  <h3>主题</h3>
+  <div class="jump" id="tpick"></div>
+  <h3>待机样式</h3>
+  <div class="jump" id="spick"></div>
+  <div class="jump" style="margin-top:6px"><button onclick="showPage('env_page')">预览待机画面</button></div>
+</aside>
+
+<script>
+/* ================= 数据（生成器注入） ================= */
+const FONTS = /*__FONTS__*/;
+FONTS.mdi_icons_28 = {s:36, mdi:1};      // 就近对齐 36
+// 音乐页整体按 480 设计稿 ×1.5 后 scale(2/3) 适配 480×320：字体同步 ×1.5 才能与固件 320 坐标同字号
+FONTS.v2_large    = {s:30,  mdi:0};    // 固件 ui_font_large 20px
+FONTS.v2_small    = {s:18,  mdi:0};    // 固件 ui_font_small 12px
+FONTS.v2_icons    = {s:30,  mdi:1};    // 固件 mdi_icons 20px
+FONTS.v2_song     = {s:24,  mdi:0};    // 固件 ui_font_song_sm 16px
+FONTS.v2_icons_28 = {s:42,  mdi:1};    // 固件 mdi_icons_28 28px
+FONTS.v2_icons_44 = {s:66,  mdi:1};    // 固件 mdi_icons_44 44px
+FONTS.v2_icons_72 = {s:108, mdi:1};    // 固件 mdi_icons_72 72px
+FONTS.mdi_env_wx = {s:28, mdi:1};      // 固件 mdi_icons_28 28px（待机页天气图标，R38）
+const MODEL = /*__MODEL__*/;
+const IMAGES = /*__IMAGES__*/;   // HCP 同款窗帘大图、星空背景与 4 张壁纸（base64 内嵌，单文件可用）
+// 启动页（参照 HCP boot_page；仅模拟器，后续满意再落到 page_boot.yaml）
+MODEL.pages.unshift({id:'boot_page', bg:'#0B1724', bgo:1.0, k:[]});
+MODEL.titles['boot_page']='启动页';
+// 2.0：原概览入口改为「设置」（HCP 设置页方式），新增 HCP 同款 5 个设置二级页
+const SETTINGS_SUB=[
+  ['settings_display','显示与亮度'],['settings_standby','待机与屏保'],
+  ['settings_personal','个性化'],['settings_sound','声音'],['settings_system','系统信息'],
+  ['settings_hardware','硬件信息']
+];
+(()=>{
+  const si=MODEL.pages.findIndex(p=>p.id==='system_page');
+  const add=[{id:'settings_page', bg:'#0A0F18', bgo:0.0, k:[]},
+    ...SETTINGS_SUB.map(([id])=>({id, bg:'#0A0F18', bgo:0.0, k:[]}))];
+  MODEL.pages.splice(si>=0?si:MODEL.pages.length, 0, ...add);
+  MODEL.titles['settings_page']='设置';
+  SETTINGS_SUB.forEach(([id,t])=>{ MODEL.titles[id]='设置 · '+t; });
+  MODEL.titles['system_page']='设置 · 系统信息(1.0)';
+  MODEL.titles['notify_page']='通知';
+  // HCP 同款「待机 / 屏保」与「首次接入引导」（替换 1.0 基线遗留的「环境」页）
+  MODEL.pages.push(
+    {id:'env_page', bg:'#060911', bgo:0.0, k:[]},
+    {id:'provision_page', bg:'#0A0F18', bgo:0.0, k:[]}
+  );
+  MODEL.titles['env_page']='待机 / 屏保';
+  MODEL.titles['provision_page']='首次接入引导';
+  // 系统信息页返回设置页；通知页返回首页；删除原概览/家居/网络/系统旧页面
+  const sp=MODEL.pages.find(x=>x.id==='system_page');
+  if(sp){ const b=sp.k.find(n=>n.t==='button' && n.act && n.act[0] && n.act[0].go==='overview_page'); if(b) b.act[0].go='settings_page'; }
+  const np=MODEL.pages.find(x=>x.id==='notify_page');
+  if(np){
+    // 通知页首行去掉卡片容器：标题/未读计数直接置页面（与固件 R23 page_notify 同源）
+    const hi=np.k.findIndex(n=>n.t==='obj' && n.y===4 && n.w===460 && n.h===40);
+    if(hi>=0) np.k.splice(hi,1,
+      {t:'label', text:'通知', y:9, font:'ui_font_large', align:'TOP_MID', color:'#FFFFFF'},
+      {t:'label', id:'notify_count_label', text:'0 / 0  未读 0', x:-26, y:15, font:'ui_font_small', align:'TOP_RIGHT', color:'#FFFFFF'});
+    // 返回键无卡片：透明触摸区 + 白色箭头
+    const b=np.k.find(n=>n.t==='button' && n.act && n.act[0] && n.act[0].go==='overview_page');
+    if(b){ b.act[0].go='home_page'; b.bgo=0; b.bw=0; b.radius=0; if(b.k&&b.k[0]) b.k[0].color='#FFFFFF'; }
+    // R30：同固件 page_notify.yaml —— 标题 x48（加大与铃铛间距）+ 限宽 310 + 超长循环滚动，
+    //      右缘止于 358、时间左缘约 375，长标题不再撞时间/溢出屏幕
+    const findN=(arr,id)=>{ for(const n of (arr||[])){ if(n.id===id) return n; const r=findN(n.k,id); if(r) return r; } return null; };
+    const nt=findN(np.k,'notify_title_label');
+    if(nt){ nt.x=48; nt.w=310; nt.lm='SCROLL_CIRCULAR'; }
+    // 时间标签初值为空，预览布局会按 0 宽右边对齐算错位（文字变长后向右溢出屏幕）——给定宽 70 固定右边距
+    const tm=findN(np.k,'notify_time_label');
+    if(tm){ tm.w=70; tm.x=-19; tm.align='TOP_RIGHT'; }
+    // R34：预览页面模型来自 1.0 基线 YAML（非本项目 page_notify.yaml），铃铛需在此同步为固件坐标 x19 y10
+    //      —— 20px 铃铛墨迹中心 20.4 与 16px 标题（y8）墨迹中心 20.5 垂直居中
+    const findText=(arr,ch)=>{ for(const n of (arr||[])){ if(n.text===ch) return n; const r=findText(n.k,ch); if(r) return r; } return null; };
+    const bell=findText(np.k,'\u{F009F}');
+    if(bell){ bell.x=19; bell.y=10; }
+  }
+  MODEL.pages=MODEL.pages.filter(p=>!['climate_page','music_menu_page','audio_page','overview_page','dashboard_page','network_page','system_page'].includes(p.id));
+})();
+const ROOMS = /*__LIGHTROOMS__*/;
+// HMP 2.0 灯光三级扩展（仅模拟器，不动 1.0 基线）：餐厅补厨房灯/水房灯、主卧补主卫灯
+(()=>{
+  const R=ROOMS, B={N:R.N.slice(),CAT:R.CAT.slice(),I1:R.I1.slice(),I2:R.I2.slice()};
+  // R74：三级灯格图标对齐 HCP——厨房灯=主灯 F0769 / 水房灯=筒灯 F0914 / 主卫灯=筒灯 F0914
+  const addN=['厨房灯','水房灯','主卫灯'], addCAT=['\u{F0769}','\u{F0914}','\u{F0914}'], mi={k:0,w:1,b:2};
+  // 分组：客厅0..5 / 餐厅6..11(原4+2) / 主卧12..17(原5+1) / 次卧18..20 / 书房21..23 / 阳台24..26
+  const seq=[0,1,2,3,4,5, 6,7,8,9,'k','w', 10,11,12,13,14,'b', 15,16,17, 18,19,20, 21,22,'a'];
+  const pick=(arr, extra)=>seq.map(v=>(typeof v==='number')?arr[v]:(v==='a'?(arr===B.N?'晾衣架':(arr===B.CAT?B.CAT[23]:-1)):extra[mi[v]]));
+  R.N=pick(B.N,addN);   // 电视灯（三字）
+  R.CAT=pick(B.CAT,addCAT);
+  R.I1=seq.map(v=>(typeof v==='number')?B.I1[v]:(v==='a'?-1:24+mi[v]));  // 晾衣架由 airer 驱动，不入灯表
+  R.I2=seq.map(v=>(typeof v==='number')?B.I2[v]:-1);
+  R.OFF.splice(0,6, 0,6,12,18,21,24);
+  R.CNT.splice(0,6, 6,6,6,3,3,3);
+})();
+const FW_VERSION = 'v2.0.0 · 20261230-R97';   // 固件版本标识（对应 HCP 设置页「固件版本」行）
+let homeV2On = !/[?&]home=v1/.test(location.search);   // 首页 v2 改版（仅模拟器；?home=v1 看旧版）
+
+/* ================= 基础工具 ================= */
+const $ = id => document.getElementById(id);
+function hexA(hex, a){
+  if(!hex) return 'rgba(0,0,0,0)';
+  if(a==null) a=1;
+  if(a>=1) return hex;
+  const h=hex.replace('#','');
+  const n=parseInt(h,16);
+  const r=(n>>16)&255,g=(n>>8)&255,b=n&255;
+  return `rgba(${r},${g},${b},${a})`;
+}
+const idMap={};
+function el(id){ return idMap[id]; }
+function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+// LVGL recolor 语法：#RRGGBB 文本#
+function richHTML(s){
+  let out='', i=0, m;
+  const re=/#([0-9A-Fa-f]{6}) ([\s\S]*?)#/g;
+  while((m=re.exec(s))){
+    if(m.index>i) out+=esc(s.slice(i,m.index));
+    out+='<span style="color:#'+m[1].toUpperCase()+'">'+esc(m[2])+'</span>';
+    i=re.lastIndex;
+  }
+  if(i<s.length) out+=esc(s.slice(i));
+  return out;
+}
+function txt(id,t){
+  const e=el(id); if(!e) return;
+  const s=String(t==null?'':t);
+  if(e._recolor) e.innerHTML=richHTML(s); else e.textContent=s;
+}
+function colr(id,c){ const e=el(id); if(e) e.style.color=c; }
+function setBg(id,c){ const e=(typeof id==='string')?el(id):id; if(e) e.style.background=c; }
+function setBd(id,c){ const e=(typeof id==='string')?el(id):id; if(e) e.style.borderColor=c; }
+let toastTimer=null;
+function toast(msg){
+  const t=$('toast'); if(!t) return;
+  t.textContent=msg; t.classList.add('show');
+  if(toastTimer) clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>t.classList.remove('show'),1500);
+}
+
+/* ================= 运行时状态（演示 HA 下发 / 本机乐观更新） ================= */
+const ST={
+  page:'home_page',
+  offline:false,
+  asrCmd:'',                  // 关联 sensor.ha_mobile_panel_mqtt_asr_cmd
+  battery:4.00,               // 电池电压：>=4.0 绿 / >=3.5 白 / >=3.3 黄 / 否则红
+  wifi:true,
+  weather:{cn:'晴', temp:18, hum:58},
+  // 场景键：home/rest/away 互斥；tv/voice/motion 独立开关
+  scene:{home:true, rest:false, away:false, tv:true, voice:false, motion:true},
+  // 27 盏灯状态（lg0..lg26，含 2.0 新增厨房灯/水房灯/主卫灯）；阳台晾衣架由 airer 驱动，不入此表
+  lights:(()=>{ const a=new Array(27).fill(false); [0,1,6,11,15,22].forEach(i=>a[i]=true); return a; })(),
+  airer:-1,                   // 晾衣架：-1 待机 / 0 上升 / 1 下降 / 2 暂停
+  room:0,                     // 当前灯光三级房间
+  // 6 路窗帘：idx 0 餐厅 / 1 阳台左 / 2 主卧 / 3 次卧 / 4 书房 / 5 阳台右；3、4 为百叶
+  coverOpen:[true,false,true,false,false,true],  // idx 1 阳台左 = 关
+  coverTarget:0, coverCmd:'', cmdTimer:null,
+  // 4 台空调：md 0 关机 1 制冷 2 制热；fan 0 静音 1 低 2 中 3 高
+  ac:[
+    {md:1, temp:26, fan:1, beep:1, disp:0, rt:27, hum:58},
+    {md:0, temp:25, fan:0, beep:0, disp:0, rt:26, hum:55},
+    {md:0, temp:24, fan:2, beep:0, disp:1, rt:25, hum:60},
+    {md:2, temp:22, fan:3, beep:0, disp:0, rt:23, hum:52}
+  ],
+  acTarget:0,
+  music:{vol:50, playing:false, title:'客厅电视', idx:0},
+  audio:{vol:38, power:true, playing:false, title:'HiFi', idx:0},
+  mediaZone:0,
+  media:[
+    {vol:80, mute:false, state:'playing', title:'稻香 - 周杰伦', repeat:'all', shuffle:false, pos:35, power:true},
+    {vol:50, mute:false, state:'paused', title:'渡口 - 蔡琴', repeat:'off', shuffle:false, pos:20, power:true}
+  ],
+  stock:{val:3345.2, pct:0.62},
+  voice:'等待语音指令',          // 待机画面语音状态条（对应 HCP standby_refresh）
+  // 设置项（参照 HCP 默认值）
+  set:{
+    bright:100, cardOpa:50, night:false, autoNight:true,
+    autoSleep:true, autoScreenOff:true, h24:true, standbyStyle:2, sleepTimeout:60, wakeTouch:true, wakeVoice:true, wakeNotify:false,
+    theme:0, wp:0, mute:false, alertVol:75, touchSound:false, voiceSound:true, notifySound:false
+  },
+  notifyView:0,
+  phoneOnline:'none',     // R86：无在线手机(none) / Nova13(nova13) / Nova12(nova12) / 都在线(both)
+  parkingState:'free',    // R86：车位空闲(free) / 轩逸(xuanyi) / 比亚迪(byd)
+  // R25：默认无通知——铃铛灰色、不显示未读数字（与实机空队列一致）；点右侧「推送一条通知」可演示未读角标
+  notifies:[]
+};
+const CLOCK_IDS=['home_datetime','scene_datetime','light_datetime','detail_light_datetime','curtain_datetime',
+  'settings_datetime','settings_display_datetime','settings_standby_datetime','settings_personal_datetime',
+  'settings_sound_datetime','settings_system_datetime','settings_hardware_datetime','detail_climate_datetime',
+  'music_datetime','overview_datetime'];
+const WEATHER_IDS=['detail_climate_datetime_weather',
+  'music_weather','overview_datetime_weather'];
+
+/* ================= 农历（参照 HCP preview_template，2020-2035） ================= */
+const LUNAR_INFO=[31060,27296,44368,23378,19296,42726,42208,53856,60005,54576,23200,30371,38608,19195,19152,42192,118966,53840,54560,56645,46496,22224,21938,18864,42359,42160,43600,111189,27936,44448,84835,37744,18936,18800,25776,92326];
+function daysCivil(y,m,d){
+  y-=(m<=2)?1:0;
+  const era=Math.floor((y>=0?y:y-399)/400), yoe=y-era*400;
+  const doy=Math.floor((153*(m+(m>2?-3:9))+2)/5)+d-1;
+  const doe=yoe*365+Math.floor(yoe/4)-Math.floor(yoe/100)+doy;
+  return era*146097+doe-719468;
+}
+function lunarText(dt){
+  const y=dt.getFullYear(), m=dt.getMonth()+1, d=dt.getDate();
+  let off=daysCivil(y,m,d)-daysCivil(2020,1,25);
+  if(off<0) return '';
+  const yd=info=>{ let s=0; for(let i=1;i<=12;i++) s+=(info&(0x10000>>i))?30:29; if(info&0xF) s+=(info&0x10000)?30:29; return s; };
+  let idx=0;
+  while(idx<LUNAR_INFO.length){ const n=yd(LUNAR_INFO[idx]); if(off<n) break; off-=n; idx++; }
+  if(idx>=LUNAR_INFO.length) return '';
+  const info=LUNAR_INFO[idx], lm=info&0xF;
+  let mon=1, leap=false, md=(info&(0x10000>>mon))?30:29;
+  for(;;){
+    if(off<md) break;
+    off-=md;
+    if(!leap && lm===mon){ leap=true; md=(info&0x10000)?30:29; }
+    else { leap=false; mon++; md=(info&(0x10000>>mon))?30:29; }
+  }
+  const MN=['','正月','二月','三月','四月','五月','六月','七月','八月','九月','十月','冬月','腊月'];
+  const DN=['','初一','初二','初三','初四','初五','初六','初七','初八','初九','初十','十一','十二','十三','十四','十五','十六','十七','十八','十九','二十','廿一','廿二','廿三','廿四','廿五','廿六','廿七','廿八','廿九','三十'];
+  return (leap?'闰':'')+MN[mon]+DN[off+1];
+}
+
+/* ================= 首页 v2 改版布局（仅模拟器，后续落到 page_home.yaml） =================
+   结构：顶栏（日期 / wifi+电量）→ 大时钟（64px）+ 天气卡 → 3×2 卡片（44px 圆角色块图标 + 名称 + 实时状态副标题）
+   颜色：卡片 #12253F / 边框 #25476F / 图标色块 accent@16% / 名称 #FFFFFF / 副标题 #93A9C4（有状态时用语义色） */
+const HOME_V2_TILES = [
+  // x, y, accent, icon, name, statusId, action —— 第一行：场景/灯光/窗帘；第二行：空调/音乐/设置
+  [10, 155, '#59D98B', '\u{F0826}', '场景', 'home_st_scene', {go: 'scene_page'}],
+  [167, 155, '#FFA726', '\u{F18DD}', '灯光', 'home_st_light', {go: 'light_page'}],
+  [324, 155, '#B39DFF', '\u{F1846}', '窗帘', 'home_st_curtain', {go: 'curtain_page'}],
+  [10, 238, '#4FC3F7', '\u{F001B}', '空调', 'home_st_climate', {go: 'climate_detail_page'}],
+  [167, 238, '#FF7EB3', '\u{F075A}', '音乐', 'home_st_music', {go: 'music_page'}],
+  [324, 238, '#FFD54F', '\u{F0493}', '设置', 'home_st_settings', {go: 'settings_page'}]
+];
+const HOME_V2 = (() => {
+  const a = [
+    // ---- 顶栏：左日期 / 右 wifi + 电量 ----
+    {t: 'label', id: 'home_date_label', text: '12月27日 周日', x: 18, y: 4, font: 'ui_font_medium', color: '#FFFFFF'},
+    // 第一行：日期 | 语音助手图标+状态(居中) | 断云·通知图标·WIFI·电池·百分比
+    {t: 'label', id: 'home_offline_icon', text: '\u{F1BF6}', align: 'TOP_RIGHT', x: -92, y: 4, font: 'mdi_icons', color: '#FF5252', hidden: true},
+    // R86：铃铛去数字仅颜色；位于顶部（与大时钟顶对齐、与上方「空」字同列），下方依次为手机在线 / 车位状态图标
+    {t: 'label', id: 'home_notify_icon', text: '\u{F009F}', align: 'TOP_LEFT', x: 234, y: 78, font: 'mdi_icons', color: '#93A9C4'},
+    {t: 'label', id: 'home_phone_icon', text: '\u{F011C}', align: 'TOP_LEFT', x: 293, y: 4, font: 'mdi_icons_19',   /* R97：与车位垂直中线对齐（预览 y4：墨迹 5..22 中心13.5 = 车位 6..21 中心13.5） */ color: '#93A9C4'},
+    {t: 'label', id: 'home_parking_icon', text: '\u{F03E3}', align: 'TOP_LEFT', x: 310, y: 4, font: 'mdi_icons_21', color: '#93A9C4'},
+    {t: 'label', id: 'home_wifi_icon', text: '\u{F05A9}', align: 'TOP_RIGHT', x: -76, y: 4, font: 'mdi_icons', color: '#FFFFFF'},
+    {t: 'label', id: 'home_voice_icon', text: '\u{F036C}', align: 'TOP_LEFT', x: 212, y: 4, font: 'mdi_icons', color: '#5FE3A1'},
+    {t: 'label', id: 'home_voice_state', text: '空闲', align: 'TOP_LEFT', x: 236, y: 4, font: 'ui_font_medium', color: '#93A9C4'},
+    {t: 'label', id: 'home_battery_icon', text: '\u{F12A3}', align: 'TOP_RIGHT', x: -48, y: 4, font: 'mdi_icons', color: '#FFFFFF'},
+    {t: 'label', id: 'home_battery_pct', text: '90%', align: 'TOP_RIGHT', x: -4, y: 2, font: 'ui_font_medium', color: '#FFFFFF'},
+    // ---- 大时钟（64px）+ 农历组合：整体垂直居中于顶栏与宫格之间（R24，与固件 home_time_group 同源）----
+    {t: 'obj', id: 'home_time_group', x: 0, y: 30, w: 480, h: 110, bgo: 0, bw: 0, radius: 0, k: [
+      {t: 'label', id: 'home_datetime', text: '10:49', align: 'TOP_MID', x: -117, y: 0, font: 'ui_font_home_time', color: '#FFFFFF'},
+      {t: 'label', id: 'home_lunar_label', text: '农历冬月十九', align: 'TOP_LEFT', x: 44, y: 76, font: 'ui_font_medium', color: '#93A9C4'}
+    ]},
+    // ---- 天气组合：无外围容器，垂直居中（与固件 home_weather_group 同源）----
+    {t: 'obj', id: 'home_weather_group', x: 286, y: 48, w: 188, h: 122, bgo: 0, bw: 0, radius: 0, k: [
+      // R25：模拟器 CSS 行盒比固件低约 2px（文本墨迹偏高），故图标 y=-20 与固件 y=-18 视觉等价
+      {t: 'label', id: 'home_weather_icon', text: '\u{F0599}', align: 'LEFT_MID', x: 6, y: -20, font: 'mdi_icons_72', color: '#FFD54F'},
+      {t: 'label', id: 'home_weather_temp', text: '18℃', align: 'TOP_LEFT', x: 82, y: 5, w: 90, lm: 'CLIP', font: 'ui_font_large', color: '#FFFFFF'},
+      {t: 'label', id: 'home_weather_top', text: '晴', align: 'TOP_LEFT', x: 82, y: 31, w: 90, lm: 'CLIP', font: 'ui_font_medium', color: '#FFFFFF'},
+      {t: 'label', id: 'home_hum_icon', text: '\u{F1A80}', align: 'TOP_LEFT', x: 82, y: 55, font: 'mdi_icons', color: '#4FC3F7'},
+      {t: 'label', id: 'home_humidity_label', text: '湿度 58%', align: 'TOP_LEFT', x: 102, y: 56, w: 70, lm: 'CLIP', font: 'ui_font_small', color: '#93A9C4'}
+    ]},
+  ];
+  HOME_V2_TILES.forEach(([x, y, accent, icon, name, sid, act]) => {
+    const iconLbl = {t: 'label', text: icon, align: 'CENTER', y: 0, font: 'mdi_icons_36', color: accent};
+    if (name === '音乐') iconLbl.id = 'home_music_icon';   // R30：播放时旋转（与固件 home_music_icon 同源）
+    const box = {t: 'obj', align: 'LEFT_MID', x: 10, y: 0, w: 44, h: 44, bg: accent, bgo: 0.16, radius: 12, bw: 0, k: [iconLbl]};
+    if (name === '场景') { iconLbl.id = 'home_scene_icon'; box.id = 'home_scene_icon_box'; }   // R81：场景图标/色块随模式联动
+    a.push({t: 'button', x, y, w: 146, h: 72, bg: '#12253F', border: '#25476F', bw: 1, radius: 14, act: [act], k: [
+      box,
+      {t: 'label', text: name, align: 'TOP_LEFT', x: 68, y: 9, w: 72, lm: 'CLIP', font: 'ui_font_large', color: '#FFFFFF'},
+      {t: 'label', id: sid, text: '--', align: 'TOP_LEFT', x: 68, y: 42, w: 72, lm: 'CLIP', font: 'ui_font_small', color: '#93A9C4'}
+    ]});
+  });
+  // R30：音乐格左侧图标透明热区（在六宫格之后 → 层级最上；点击切 播放/暂停，不进入音乐页）
+  a.push({t: 'button', id: 'home_music_toggle_hot', x: 170, y: 238, w: 58, h: 72, bgo: 0, bw: 0, radius: 0, act: [{ev: 'home_music_toggle'}]});
+  // R81/86：铃铛透明热区（同固件 home_notify_hot：label on_press 实机不触发）
+  // R88：三图标横排；R92/R93/R94/R96：手机/车位(字体19/21)移到语音状态右侧(293/310，三字「执行中」右界276留17，手机与车位间距由28缩至17≈-40%)，铃铛下移与时间+农历组合垂直居中(y78)，热区 y70
+  a.push({t: 'button', id: 'home_notify_hot', x: 224, y: 70, w: 40, h: 30, bgo: 0, bw: 0, radius: 0, act: [{go: 'notify_page'}]});
+  return a;
+})();
+// 天气图标（MDI）：晴/多云/阴/雨/雪/雾/霾/风/雷；实机字体子集若缺字形，推送时把对应码补进 fonts.yaml
+const WX_ICON_V2 = {'晴': '\u{F0599}', '多云': '\u{F0595}', '阴': '\u{F0590}', '雨': '\u{F0597}', '小雨': '\u{F0597}',
+  '中雨': '\u{F0597}', '大雨': '\u{F0597}', '阵雨': '\u{F0597}', '暴雨': '\u{F0597}', '雨夹雪': '\u{F0598}',
+  '雪': '\u{F0598}', '小雪': '\u{F0598}', '中雪': '\u{F0598}', '大雪': '\u{F0598}', '雾': '\u{F0591}', '霾': '\u{F0592}',
+  '风': '\u{F059D}', '大风': '\u{F059D}', '雷': '\u{F0593}', '雷阵雨': '\u{F0593}'};
+// 天气语义配色：完全对齐 HCP（WX_TEXT_COLOR / 固件 home_status_refresh、standby_refresh）
+//   晴暖黄、多云银灰、阴灰蓝、雨天蓝、雪/雨夹雪冰蓝、雾雾灰、霾土黄、风青、雷阵雨紫
+const WX_COLOR_V2 = {'晴':'#FFD54F','多云':'#CFD8DC','阴':'#93A9C4',
+  '雨':'#4FC3F7','小雨':'#4FC3F7','中雨':'#4FC3F7','大雨':'#4FC3F7','阵雨':'#4FC3F7','暴雨':'#4FC3F7',
+  '雪':'#B3E5FC','雨夹雪':'#B3E5FC','小雪':'#B3E5FC','中雪':'#B3E5FC','大雪':'#B3E5FC',
+  '雾':'#B0BEC5','霾':'#D7A86E','风':'#4DD0E1','大风':'#4DD0E1','雷':'#B39DFF','雷阵雨':'#B39DFF'};
+// 天气状态演示循环表（参照 HCP WX_CYCLE：覆盖全部语义色）
+const WX_CYCLE=[{cn:'晴'},{cn:'多云'},{cn:'阴'},{cn:'小雨'},{cn:'雪'},{cn:'雨夹雪'},
+  {cn:'雾'},{cn:'霾'},{cn:'风'},{cn:'雷阵雨'}];
+function cycleWeather(){
+  const cur=WX_CYCLE.findIndex(x=>x.cn===ST.weather.cn);
+  const nx=WX_CYCLE[(cur+1)%WX_CYCLE.length];
+  ST.weather={cn:nx.cn, temp:ST.weather.temp, hum:ST.weather.hum};
+  applyHome(); envTexts(); toast('天气演示：'+nx.cn+' · '+(WX_COLOR_V2[nx.cn]||'#93A9C4'));
+}
+
+
+/* ================= 控制页改版覆盖（仅模拟器，确认后再落到 YAML） =================
+   480×320 横屏三栏：最左小胶囊选项 → 中间主视觉 → 右侧控制键 */
+const AC_ROOMS=['客厅','主卧','次卧','书房'];
+const AC_NAMES=['客厅空调','主卧空调','次卧空调','书房空调'];
+function hdr(title, color, dtId, wxId, backGo){
+  return [
+    {t:'button', x:8, y:4, w:52, h:36, align:'TOP_LEFT', bg:'#1B3A5E', radius:8, act:[{go:backGo}], k:[
+      {t:'label', text:'\u{F0141}', align:'CENTER', font:'mdi_icons_36', color:'#FFFFFF'}
+    ]},
+    {t:'label', text:title, x:68, y:12, align:'TOP_LEFT', font:'ui_font_medium', color:color},
+    {t:'label', id:dtId, text:'--:--', y:14, align:'TOP_MID', font:'ui_font_medium', color:'#FFFFFF'},
+    {t:'label', id:wxId, text:'--', x:-12, y:14, align:'TOP_RIGHT', font:'ui_font_medium', color:'#FFFFFF'}
+  ];
+}
+const PAGE_V2 = (() => {
+  const out = {};
+  // ---- 启动页（参照 HCP boot_page，480×320 适配；点击任意处进首页）----
+  out['boot_page'] = [
+    {t:'label', id:'boot_wifi_icon', text:'\u{F05A9}', align:'TOP_RIGHT', x:-18, y:14, font:'mdi_icons', color:'#FFFFFF'},
+    {t:'image', x:92, y:84, w:44, h:44, src:'icon_ha'},
+    {t:'label', text:'Home Assistant', align:'TOP_LEFT', x:146, y:80, font:'ui_font_xlarge', color:'#FFFFFF'},
+    {t:'label', id:'boot_conn_label', text:'Connecting to Home Assistant...', align:'TOP_MID', x:0, y:162, font:'ui_font_medium', color:'#41BDF5'},
+    {t:'obj', x:130, y:250, w:220, h:48, bgo:0.0, border:'#FFA726', bw:1, radius:6, k:[
+      {t:'label', text:'HA Mobile Panel', align:'CENTER', font:'ui_font_large', color:'#FFFFFF'}
+    ]}
+  ];
+  // ---- 空调控制页：顶部一行房间胶囊 / 左 320 宽主区 / 右 160 宽控制区 ----
+  const ROOM_ICO=['\u{F04B9}','\u{F02E3}','\u{F0099}','\u{F095F}']; // 客厅沙发/主卧床/次卧床描边/书房台灯
+  // 与固件 climate_detail_page 一致：34x34 透明触摸返回区，无箭头/无卡片/无外框
+  const ac = [{t:'button', x:6, y:6, w:34, h:34, bgo:0, bw:0, radius:0, act:[{go:'home_page'}]}];
+  for(let i=1;i<=4;i++){
+    ac.push({t:'button', id:'ac_room_'+i, x:76+(i-1)*88, y:10, w:76, h:28, bg:'#16344A', border:'#2A5A8C', bw:1, radius:14,
+      act:[{ev:'target', name:AC_NAMES[i-1]}], k:[
+        {t:'label', id:'ac_room_icon_'+i, text:ROOM_ICO[i-1], align:'LEFT_MID', x:8, y:0, font:'mdi_icons', color:'#93A9C4'},
+        {t:'label', id:'ac_room_name_'+i, text:AC_ROOMS[i-1], align:'LEFT_MID', x:32, y:0, font:'ui_font_small', color:'#FFFFFF'}
+      ]});
+  }
+  // 左侧约 320 宽主区：温湿度 / 圆弧 / 温度-+ / 喇叭与LED方框
+  ac.push({t:'label', text:'当前温度', align:'TOP_LEFT', x:10, y:62, w:120, ta:'CENTER', font:'ui_font_small', color:'#93A9C4'});
+  ac.push({t:'label', id:'detail_climate_roomtemp', text:'--', align:'TOP_LEFT', x:10, y:78, w:120, ta:'CENTER', font:'ui_font_medium', color:'#FFFFFF'});
+  ac.push({t:'label', text:'当前湿度', align:'TOP_LEFT', x:190, y:62, w:120, ta:'CENTER', font:'ui_font_small', color:'#93A9C4'});
+  ac.push({t:'label', id:'detail_climate_humidity', text:'--', align:'TOP_LEFT', x:190, y:78, w:120, ta:'CENTER', font:'ui_font_medium', color:'#FFFFFF'});
+  ac.push({t:'label', id:'detail_ac_state', text:'制冷', align:'TOP_LEFT', x:110, y:122, w:100, ta:'CENTER', font:'ui_font_small', color:'#00B0FF'});
+  ac.push({t:'label', id:'detail_climate_temp_num', text:'26', align:'TOP_LEFT', x:108, y:140, w:78, h:60, ta:'CENTER', lm:'CLIP', font:'ui_font_temp_mid', color:'#FFFFFF'});
+  ac.push({t:'label', text:'℃', align:'TOP_LEFT', x:186, y:158, font:'ui_font_medium', color:'#FFFFFF'});
+  ac.push({t:'button', id:'ac_temp_down_btn', x:108, y:214, w:40, h:40, bg:'#16344A', border:'#5A6472', bw:1, radius:20, act:[{ev:'temp', delta:-1}], k:[
+    {t:'label', text:'\u{F0374}', align:'CENTER', font:'mdi_icons', color:'#FFFFFF'}
+  ]});
+  ac.push({t:'button', id:'ac_temp_up_btn', x:172, y:214, w:40, h:40, bg:'#16344A', border:'#5A6472', bw:1, radius:20, act:[{ev:'temp', delta:1}], k:[
+    {t:'label', text:'\u{F0415}', align:'CENTER', font:'mdi_icons', color:'#FFFFFF'}
+  ]});
+  // 温度 -/+ 下方：喇叭 + LED 方框，与胶囊同圆角(18)，图标与文字间距加大
+  ac.push({t:'button', id:'climate_beep_btn', x:72, y:266, w:72, h:36, bg:'#16344A', border:'#2A5A8C', bw:1, radius:18, act:[{ev:'beep'}], k:[
+    {t:'label', id:'climate_beep_icon', text:'\u{F075F}', align:'LEFT_MID', x:8, y:0, font:'mdi_icons', color:'#93A9C4'},
+    {t:'label', id:'climate_beep_txt', text:'声音', align:'LEFT_MID', x:34, y:0, font:'ui_font_small', color:'#93A9C4'}
+  ]});
+  ac.push({t:'button', id:'climate_disp_btn', x:180, y:266, w:72, h:36, bg:'#16344A', border:'#2A5A8C', bw:1, radius:18, act:[{ev:'disp'}], k:[
+    {t:'label', id:'climate_disp_icon', text:'\u{F032E}', align:'LEFT_MID', x:8, y:0, font:'mdi_icons', color:'#93A9C4'},
+    {t:'label', id:'climate_disp_txt', text:'屏显', align:'LEFT_MID', x:34, y:0, font:'ui_font_small', color:'#93A9C4'}
+  ]});
+  // 右列顶部：图标 + 房间空调标题（左移 3px、下移与 58% 顶部对齐）
+  ac.push({t:'label', id:'detail_ac_title_icon', text:'\u{F001B}', align:'TOP_LEFT', x:333, y:64, font:'mdi_icons', color:'#4FC3F7'});
+  ac.push({t:'label', id:'detail_ac_title_name', text:'客厅空调', align:'TOP_LEFT', x:359, y:62, font:'ui_font_large', color:'#FFFFFF'});
+  // 右列 2×2 四个圆键 + 下方白色小字标签，整体上移约一个字高
+  const acBtns=[
+    ['climate_mode_cool_btn', '\u{F0717}', 'climate_mode_cool_icon', 'climate_mode_cool_txt', '制冷', '#00B0FF', {ev:'mode', mode:'cool'}],
+    ['climate_mode_heat_btn', '\u{F0438}', 'climate_mode_heat_icon', 'climate_mode_heat_txt', '制热', '#FFA726', {ev:'mode', mode:'heat'}],
+    ['climate_fan_btn',        '\u{F1472}', 'detail_ac_fan_icon',     'detail_ac_fan_txt',     '风速', '#93A9C4', {ev:'fan'}],
+    ['climate_mode_off_btn',   '\u{F0425}', 'climate_mode_off_icon',  'climate_mode_off_txt',  '关机', '#FF7A7A', {ev:'mode', mode:'off'}]
+  ];
+  acBtns.forEach(([bid, ic, iid, tid, txt0, col, act], i)=>{
+    const cx=i%2, cy=Math.floor(i/2);
+    ac.push({t:'button', id:bid, x:324+cx*74, y:122+cy*84, w:56, h:56, bg:'#16344A', border:'#2A5A8C', bw:1, radius:28, act:[act], k:[
+      {t:'label', id:iid, text:ic, align:'CENTER', font:'mdi_icons_36', color:col}
+    ]});
+    ac.push({t:'label', id:tid, text:txt0, align:'TOP_LEFT', x:316+cx*74, y:182+cy*84, w:72, ta:'CENTER', font:'ui_font_small', color:'#FFFFFF'});
+  });
+  out['climate_detail_page'] = ac;
+
+  // ---- 音乐二级页：整体照搬 HCP player_music_page（等比 2/3 居中适配 480×320）----
+  function hcpMusicPage(){
+    const nodes = [{"t":"obj","id":"v2mp_swipe_bg","x":0,"y":0,"w":480,"h":480,"bgo":0.0,"bw":0,"radius":0},{"t":"button","id":"v2mp_zone1","x":117,"y":22.5,"w":114,"h":42,"bg":"#0F2038","bgo":1.0,"border":"#34557A","bw":1,"radius":21,"act":[{"script":"hcp_media_detail_refresh"}],"k":[{"t":"label","id":"v2mp_zone1_icon","text":"\udb80\udf87","x":12,"y":0,"align":"LEFT_MID","font":"v2_icons","color":"#93A9C4"},{"t":"label","id":"v2mp_zone1_lbl","text":"\u5ba2\u5385","x":48,"y":0,"align":"LEFT_MID","font":"v2_small","color":"#93A9C4"}]},{"t":"button","id":"v2mp_zone2","x":249,"y":22.5,"w":114,"h":42,"bg":"#0F2038","bgo":1.0,"border":"#34557A","bw":1,"radius":21,"act":[{"script":"hcp_media_detail_refresh"}],"k":[{"t":"label","id":"v2mp_zone2_icon","text":"\udb81\udcc3","x":12,"y":0,"align":"LEFT_MID","font":"v2_icons","color":"#93A9C4"},{"t":"label","id":"v2mp_zone2_lbl","text":"\u4e66\u623f","x":48,"y":0,"align":"LEFT_MID","font":"v2_small","color":"#93A9C4"}]},{"t":"button","id":"v2mp_src_btn","x":408,"y":20,"w":48,"h":48,"bgo":0.0,"bw":0,"radius":0,"act":[{"script":"hcp_media_detail_refresh"}],"k":[{"t":"label","id":"v2mp_src_icon","text":"\udb83\udcb8","align":"CENTER","font":"v2_icons_28","color":"#C6E85A"}]},{"t":"label","id":"v2mp_vl_icon","text":"\udb81\udd7e","x":3,"y":96,"font":"v2_icons_28","color":"#FFFFFF"},{"t":"label","id":"v2mp_vl_val","text":"80","x":5,"y":134,"font":"v2_large","color":"#FFFFFF"},{"t":"obj","id":"v2mp_vl_trk","x":15,"y":180,"w":15,"h":150,"bg":"#2A303C","bgo":1.0,"bw":0,"radius":8},{"t":"obj","id":"v2mp_vl_fill","x":15,"y":210,"w":15,"h":120,"bg":"#59D98B","bgo":1.0,"bw":0,"radius":8},{"t":"obj","id":"v2mp_vl_kn","x":6,"y":194,"w":32,"h":32,"bg":"#FFFFFF","bgo":1.0,"bw":0,"radius":16},{"t":"button","id":"v2mp_vl_hot","x":0,"y":170,"w":56,"h":170,"bgo":0.0,"bw":0,"radius":0},{"t":"label","id":"v2mp_vr_icon","text":"\udb81\udd7e","x":-3,"y":96,"align":"TOP_RIGHT","font":"v2_icons_28","color":"#93A9C4"},{"t":"label","id":"v2mp_vr_val","text":"50","x":-4.5,"y":134,"align":"TOP_RIGHT","font":"v2_large","color":"#93A9C4"},{"t":"obj","id":"v2mp_vr_trk","x":450,"y":180,"w":15,"h":150,"bg":"#2A303C","bgo":1.0,"bw":0,"radius":8},{"t":"obj","id":"v2mp_vr_fill","x":450,"y":255,"w":15,"h":75,"bg":"#93A9C4","bgo":1.0,"bw":0,"radius":8},{"t":"obj","id":"v2mp_vr_kn","x":442,"y":239,"w":32,"h":32,"bg":"#FFFFFF","bgo":1.0,"bw":0,"radius":16},{"t":"button","id":"v2mp_vr_hot","x":430,"y":170,"w":50,"h":170,"bgo":0.0,"bw":0,"radius":0},{"t":"button","id":"v2mp_vl_mute_hot","x":0,"y":90,"w":50,"h":52,"bgo":0.0,"bw":0,"radius":0,"act":[{"script":"hcp_media_detail_refresh"},{"ev":"mute_toggle","slot":47}]},{"t":"button","id":"v2mp_vr_mute_hot","x":0,"y":90,"w":50,"h":52,"align":"TOP_RIGHT","bgo":0.0,"bw":0,"radius":0,"act":[{"script":"hcp_media_detail_refresh"},{"ev":"mute_toggle","slot":48}]},{"t":"button","id":"v2mp_cover","x":140,"y":112,"w":200,"h":200,"bg":"#2C6B48","bgo":1.0,"bw":0,"radius":100,"act":[{"ev":"play_pause","slot":47}],"k":[{"t":"obj","id":"v2mp_cover2","x":14,"y":14,"w":172,"h":172,"bg":"#3F9263","bgo":1.0,"bw":0,"radius":86,"k":[{"t":"obj","id":"v2mp_cover3","x":14,"y":14,"w":144,"h":144,"bg":"#59D98B","bgo":1.0,"bw":0,"radius":72,"k":[{"t":"label","id":"v2mp_cover_icon","text":"\udb80\udf5a","align":"CENTER","font":"v2_icons_72","color":"#FFFFFF"}]}]}]},{"t":"button","id":"v2mp_repeat_btn","x":50,"y":352,"w":44,"h":44,"bgo":0.0,"bw":0,"radius":0,"act":[{"ev":"repeat_all","slot":47}],"k":[{"t":"label","id":"v2mp_repeat_icon","text":"\udb81\udc56","align":"CENTER","font":"v2_icons_28","color":"#FFFFFF"}]},{"t":"button","id":"v2mp_shuffle_btn","x":94,"y":352,"w":44,"h":44,"bgo":0.0,"bw":0,"radius":0,"act":[{"ev":"shuffle_toggle","slot":47}],"k":[{"t":"label","id":"v2mp_shuffle_icon","text":"\udb81\udc9e","align":"CENTER","font":"v2_icons_28","color":"#93A9C4"}]},{"t":"label","id":"v2mp_song","text":"Without You","x":0,"y":357.5,"w":200,"align":"TOP_MID","font":"v2_song","ta":"CENTER","lm":"SCROLL_CIRCULAR","color":"#FFFFFF"},{"t":"button","id":"v2mp_power_btn","x":386,"y":352,"w":44,"h":44,"bgo":0.0,"bw":0,"radius":0,"act":[{"ev":"audio_power","slot":48}],"k":[{"t":"label","id":"v2mp_power_icon","text":"\udb81\udc25","align":"CENTER","font":"v2_icons_28","color":"#93A9C4"}]},{"t":"obj","id":"v2mp_prog_bg","x":16,"y":403,"w":448,"h":6,"bg":"#3A404C","bgo":1.0,"bw":0,"radius":3},{"t":"obj","id":"v2mp_prog_fg","x":16,"y":403,"w":224,"h":6,"bg":"#59D98B","bgo":1.0,"bw":0,"radius":3},{"t":"button","id":"v2mp_prog_hot","x":16,"y":396,"w":448,"h":20,"bgo":0.0,"bw":0,"radius":0},{"t":"button","id":"v2mp_prev_btn","x":64,"y":414,"w":96,"h":58,"bgo":0.0,"bw":0,"radius":0,"act":[{"ev":"previous","slot":47}],"k":[{"t":"label","text":"\udb81\udcae","align":"CENTER","font":"v2_icons_44","color":"#FFFFFF"}]},{"t":"button","id":"v2mp_play_btn","x":192,"y":414,"w":96,"h":58,"bgo":0.0,"bw":0,"radius":0,"act":[{"ev":"play_pause","slot":47}],"k":[{"t":"label","id":"v2mp_play_icon","text":"\udb81\udc0a","align":"CENTER","font":"v2_icons_44","color":"#FFFFFF"}]},{"t":"button","id":"v2mp_next_btn","x":320,"y":414,"w":96,"h":58,"bgo":0.0,"bw":0,"radius":0,"act":[{"ev":"next","slot":47}],"k":[{"t":"label","text":"\udb81\udcad","align":"CENTER","font":"v2_icons_44","color":"#FFFFFF"}]}];
+    return [
+      {t:'obj', x:80, y:0, w:320, h:320, bw:0, k:[
+        {t:'obj', x:0, y:0, w:480, h:480, scale:2/3, bw:0, k:nodes}
+      ]},
+      // 音乐二级返回区：与固件一致，34×34 透明触摸区，隐藏返回箭头、无卡片无外框
+      {t:'button', id:'v2mp_back_hot', x:6, y:6, w:34, h:34, align:'TOP_LEFT', bgo:0, bw:0, radius:0, act:[{go:'home_page'}]}
+    ];
+  }
+  out['music_page'] = hcpMusicPage();
+  // ---- 场景页（顶部横线 + 左图标 + 右侧中文/英文右对齐两行）----
+  out['scene_page'] = (()=>{
+    const a = [
+      {t:'button', x:8, y:4, w:52, h:36, align:'TOP_LEFT', bg:'#1B3A5E', bw:0, radius:8, act:[{go:'home_page'}], k:[
+        {t:'label', text:'\u{F0141}', align:'CENTER', font:'mdi_icons_36', color:'#FFFFFF'}
+      ]},
+      {t:'label', text:'场景', y:9, font:'ui_font_large', align:'TOP_MID', color:'#FFFFFF'},
+      {t:'label', id:'scene_datetime', text:'21:00', x:-12, y:11, font:'ui_font_medium', align:'TOP_RIGHT', color:'#FFFFFF'}
+    ];
+    const SCENES = [
+      ['home',   '\u{F0826}', '回家', 'HOME',    '#FFA726', {ev:'set', entity:'button.quick_home',  service:'button/press'}],
+      ['rest',   '\u{F0594}', '休息', 'REST',    '#B39DFF', {ev:'set', entity:'button.quick_rest',  service:'button/press'}],
+      ['away',   '\u{F0A48}', '离家', 'AWAY',    '#FF5252', {ev:'set', entity:'button.quick_leave', service:'button/press'}],
+      ['tv',     '\u{F083B}', '电视', 'MEDIA',    '#59D98B', {ev:'set', entity:'switch.dian_shi_kai_guan', service:'switch/toggle'}],
+      ['voice',  '\u{F00E6}', '语音', 'VOICE',  '#4FD8FA', {ev:'set', entity:'switch.voice_auto', service:'switch/toggle'}],
+      ['motion', '\u{F0D91}', '感应', 'MOTION', '#FFD54F', {ev:'set', entity:'switch.motion_auto', service:'switch/toggle'}]
+    ];
+    // 文字组左缘统一：图标 LEFT_MID x=16（右缘 62px）+ 10px 间距 = 72px → LEFT_MID x=70（含 2px 外框+内框偏移）
+    SCENES.forEach(([k, ic, cn, en, col, act], i)=>{
+      a.push({t:'button', id:'scene_btn_'+k, x:10+(i%3)*157, y:60+Math.floor(i/3)*130, w:146, h:119,
+        bg:'#16345C', border:'#2A5A8C', bw:1, radius:12, act:[act], k:[
+        {t:'obj', id:'scene_line_'+k, align:'TOP_MID', y:16, w:116, h:4, bg:col, bw:0, radius:2},
+        {t:'label', id:'scene_icon_'+k, text:ic, align:'LEFT_MID', x:16, y:11, font:'mdi_icons_44', color:col},
+        {t:'label', id:'scene_text_'+k, text:cn, align:'LEFT_MID', x:70, y:-1, font:'ui_font_large', color:'#FFFFFF'},
+        {t:'label', id:'scene_en_'+k, text:en, align:'LEFT_MID', x:70, y:21, w:60, lm:'CLIP', font:'ui_font_small', ls:-1.6, color:'#4FC3F7'}
+      ]});
+    });
+    return a;
+  })();
+  // ---- 灯光二级 / 窗帘二级：统一按场景页版本（顶部横线 + 左 44px 图标 + 中英文左对齐，距图标 10px）----
+  function sceneStylePage(title, items, dtId){
+    const a = [
+      {t:'button', x:8, y:4, w:52, h:36, align:'TOP_LEFT', bg:'#1B3A5E', bw:0, radius:8, act:[{go:'home_page'}], k:[
+        {t:'label', text:'\u{F0141}', align:'CENTER', font:'mdi_icons_36', color:'#FFFFFF'}
+      ]},
+      {t:'label', text:title, y:9, font:'ui_font_large', align:'TOP_MID', color:'#FFFFFF'},
+      {t:'label', id:dtId, text:'21:00', x:-12, y:11, font:'ui_font_medium', align:'TOP_RIGHT', color:'#FFFFFF'}
+    ];
+    items.forEach(([lineId, icoId, ic, cn, subId, col, act], i)=>{
+      a.push({t:'button', x:10+(i%3)*157, y:60+Math.floor(i/3)*130, w:146, h:119,
+        bg:'#16345C', border:'#2A5A8C', bw:1, radius:12, act:Array.isArray(act)?act:[act], k:[
+        {t:'obj', id:lineId, align:'TOP_MID', y:16, w:116, h:4, bg:col, bw:0, radius:2},
+        {t:'label', id:icoId, text:ic, align:'LEFT_MID', x:16, y:11, font:'mdi_icons_44', color:col},
+        {t:'label', text:cn, align:'LEFT_MID', x:70, y:-1, font:'ui_font_large', color:'#FFFFFF'},
+        {t:'label', id:subId, text:'全部关闭', align:'LEFT_MID', x:70, y:27, w:74, lm:'CLIP', font:'ui_font_small', color:'#93A9C4'}
+      ]});
+    });
+    return a;
+  }
+  out['light_page'] = sceneStylePage('灯光', [
+    ['light_line_1','icon_light_1','\u{F18DE}','客厅','light_state_1','#FFA726',{ev:'room', room:0}],
+    ['light_line_2','icon_light_2','\u{F0769}','餐厅','light_state_2','#FFD54F',{ev:'room', room:1}],
+    ['light_line_3','icon_light_3','\u{F06B5}','主卧','light_state_3','#B39DFF',{ev:'room', room:2}],
+    ['light_line_4','icon_light_4','\u{F0914}','次卧','light_state_4','#4FD8FA',{ev:'room', room:3}],
+    ['light_line_5','icon_light_5','\u{F095F}','书房','light_state_5','#59D98B',{ev:'room', room:4}],
+    ['light_line_6','icon_light_6','\u{F1051}','阳台','light_state_6','#FF7EB3',{ev:'room', room:5}]
+  ], 'light_datetime');
+  out['curtain_page'] = sceneStylePage('窗帘', [
+    ['cover_line_1','icon_cover_1','\u{F1846}','餐厅','cover_state_1','#59D98B',[{ev:'target', name:'餐厅窗帘'},{go:'curtain_detail_page'}]],
+    ['cover_line_5','icon_cover_5','\u{F1846}','书房','cover_state_5','#59D98B',[{ev:'target', name:'书房窗帘'},{go:'curtain_detail_page'}]],
+    ['cover_line_2','icon_cover_2','\u{F1846}','阳台左','cover_state_2','#59D98B',[{ev:'target', name:'阳台左窗帘'},{go:'curtain_detail_page'}]],
+    ['cover_line_3','icon_cover_3','\u{F1846}','主卧','cover_state_3','#59D98B',[{ev:'target', name:'主卧窗帘'},{go:'curtain_detail_page'}]],
+    ['cover_line_4','icon_cover_4','\u{F1846}','次卧','cover_state_4','#59D98B',[{ev:'target', name:'次卧窗帘'},{go:'curtain_detail_page'}]],
+    ['cover_line_6','icon_cover_6','\u{F1846}','阳台右','cover_state_6','#59D98B',[{ev:'target', name:'阳台右窗帘'},{go:'curtain_detail_page'}]]
+  ], 'curtain_datetime');
+  // 灯光三级 2.0：6 格统一带 44px 电源图标；横卡竖线仍在左侧，内缩至距左边 11px（= 按键间距）
+  out['light_detail_page'] = [
+    {t:'button', x:8, y:4, w:52, h:36, align:'TOP_LEFT', bg:'#1B3A5E', bw:0, radius:8, act:[{go:'light_page'}], k:[
+      {t:'label', text:'\u{F0141}', align:'CENTER', font:'mdi_icons_36', color:'#FFFFFF'}
+    ]},
+    {t:'label', id:'detail_light_name', text:'客厅\u00B7灯光', y:9, w:120, ta:'CENTER', align:'TOP_MID', font:'ui_font_large', color:'#FFFFFF'},
+    {t:'label', id:'detail_light_datetime', text:'21:00', x:-12, y:11, font:'ui_font_medium', align:'TOP_RIGHT', color:'#FFFFFF'}
+  ];
+  for(let i=0;i<6;i++){
+    out['light_detail_page'].push({t:'button', id:'light_cell_'+i, x:10, y:60, w:225, h:75,
+      bg:'#16345C', border:'#2A5A8C', bw:1, radius:12, act:[{ev:'cell', cell:i}], k:[
+      {t:'obj', id:'light_cell_line_'+i, align:'LEFT_MID', x:9, y:0, w:4, h:44, bg:'#93A9C4', bw:0, radius:2},
+      {t:'label', id:'light_cell_icon_'+i, text:'\u{F06E8}', align:'LEFT_MID', x:24, y:0, font:'mdi_icons_44', color:'#93A9C4'},
+      {t:'label', id:'light_cell_name_'+i, text:'--', align:'LEFT_MID', x:76, y:0, w:64, font:'ui_font_large', color:'#FFFFFF'},
+      {t:'label', id:'light_cell_pwr_'+i, text:'\u{F0425}', align:'LEFT_MID', x:149, y:0, font:'mdi_icons_44', color:'#93A9C4'}
+    ]});
+  }
+  // 窗帘三级 2.0：迁移 HCP 样式（星空背景 + 254×230 窗帘大图等比适配 + 透明底打开/暂停/关闭三键）；无可见顶栏，仅隐藏返回热区
+  out['curtain_detail_page'] = [
+    // R42：删除页面级全屏 bg_starry 图片节点（固件 curtain_detail_page 无该控件，bg_opa 0% 透出全局壁纸）；
+    //      原先这里多叠一张星空底图，换壁纸后与 bottom_layer 全局壁纸形成两套背景重叠
+    // 隐藏返回热区：与 HMP 其他页面返回键同位置（TOP_LEFT x=8 y=4 52×36，透明）
+    {t:'button', id:'curtain_detail_back_hot', x:8, y:4, w:52, h:36, align:'TOP_LEFT', bgo:0.0, bw:0, radius:0, act:[{go:'curtain_page'}]},
+    {t:'label', id:'detail_curtain_name', text:'餐厅窗帘', y:9, w:120, ta:'CENTER', align:'TOP_MID', font:'ui_font_large', color:'#FFFFFF'},
+    {t:'image', id:'detail_curtain_img', x:150, y:60, w:180, h:140, src:'cab_cloth_open'},
+    {t:'label', id:'detail_curtain_state', text:'已打开', y:203, align:'TOP_MID', font:'ui_font_large', color:'#FFFFFF'}
+  ];
+  [['\u{F084E}','打开','opening'],['\u{F03E4}','暂停','stopped'],['\u{F084C}','关闭','closing']].forEach(([ic,tx,cmd],i)=>{
+    out['curtain_detail_page'].push({t:'button', x:40+i*140, y:233, w:120, h:76, bgo:0, bw:0, radius:0,
+      act:[{ev:'curtain_cmd', cmd:cmd}], k:[
+      {t:'label', text:ic, y:6, align:'TOP_MID', font:'mdi_icons_44', color:'#6F9BF0'},
+      {t:'label', text:tx, y:-6, align:'BOTTOM_MID', font:'ui_font_medium', color:'#6F9BF0'}
+    ]});
+  });
+  /* ---- 设置页与 5 个设置二级：全部参照 HCP 样式，适配 HMP 480×320 ---- */
+  const SET_HDR=(title, tid, back='settings_page')=>[
+    {t:'button', x:8, y:4, w:52, h:36, align:'TOP_LEFT', bg:'#1B3A5E', bw:0, radius:8, act:[{go:back}], k:[
+      {t:'label', text:'\u{F0141}', align:'CENTER', font:'mdi_icons_36', color:'#FFFFFF'}
+    ]},
+    {t:'label', text:title, y:9, font:'ui_font_large', align:'TOP_MID', color:'#FFFFFF'},
+    {t:'label', id:tid, text:'21:00', x:-12, y:11, font:'ui_font_medium', align:'TOP_RIGHT', color:'#FFFFFF'}
+  ];
+  const SET_GRP=(text,y)=>({t:'label', text, x:18, y, font:'ui_font_small', align:'TOP_LEFT', color:'#93A9C4'});
+  const SET_CARD=(y,h,k)=>({t:'obj', x:10, y, w:460, h, bg:'#142A48', border:'#25476F', bw:1, radius:8, k});
+  const SET_ICO=(ic,y,col)=>({t:'obj', x:10, y, w:30, h:30, align:'LEFT_MID', bg:'#204A78', bw:0, radius:5, k:[
+    {t:'label', text:ic, align:'CENTER', font:'mdi_icons', color:col||'#FFFFFF'}
+  ]});
+  const SET_TOGGLE=(bid,knob,y,al)=>({t:'button', id:bid, x:-10, y:y||0, align:al||'RIGHT_MID', w:46, h:26, bg:'#33445E', bw:0, radius:13,
+    act:[{ev:'settoggle', id:bid, knob}], k:[
+      {t:'obj', id:knob, x:3, align:'LEFT_MID', w:20, h:20, bg:'#FFFFFF', bw:0, radius:10}
+    ]});
+  const SET_TOGGLE_ROW=(id,ic,title,sub,knob,y,h)=>SET_CARD(y,h||40,[
+    SET_ICO(ic,0),
+    {t:'label', text:title, x:50, y:sub?-9:0, align:'LEFT_MID', font:'ui_font_medium', color:'#FFFFFF'},
+    {t:'label', text:sub, x:50, y:9, align:'LEFT_MID', font:'ui_font_small', color:'#93A9C4'},
+    SET_TOGGLE(id,knob)
+  ]);
+  const SET_VAL_BOX=(id,y,txt)=>({t:'obj', x:-10, y, w:61, h:26, align:'TOP_RIGHT', bg:'#1D4372', border:'#34557A', bw:1, radius:5, k:[
+    {t:'label', id, text:txt, align:'CENTER', font:'ui_font_medium', color:'#FFFFFF'}
+  ]});
+  const SET_SLIDER_CARD=(ic,title,vid,sid,val,y)=>SET_CARD(y,70,[
+    {t:'obj', x:10, y:13, w:30, h:30, bg:'#204A78', bw:0, radius:5, k:[
+      {t:'label', text:ic, align:'CENTER', font:'mdi_icons', color:'#FFFFFF'}
+    ]},
+    {t:'label', text:title, x:50, y:15, font:'ui_font_medium', color:'#FFFFFF'},
+    SET_VAL_BOX(vid,13,val+'%'),
+    {t:'slider', id:sid, x:18, y:54, w:424, h:6, min:0, max:100, val, color:'#4FC3F7'}
+  ]);
+  const SET_OPT=(name,labels,y)=>{
+    const n=labels.length, w=n===4?106:(n===6?70:140), gap=n===6?5:8, x0=n===6?6:Math.round((460-(n*w+(n-1)*gap))/2);
+    return labels.map((tx,i)=>({t:'button', id:'set_'+name+'_opt_'+i, x:x0+i*(w+gap), y, w, h:30,
+      bg:'#0F2038', border:'#25476F', bw:1, radius:6, act:[{ev:'setopt', name, val:i}], k:[
+        {t:'label', id:'set_'+name+'_lbl_'+i, text:tx, align:'CENTER', font:'ui_font_medium', color:'#93A9C4'}
+      ]}));
+  };
+  // 设置主页面：分组标题「显示」「系统」在卡片外，每组各一张整卡（显示 3 行 / 系统 2 行），无底部署名
+  const SET_GROUP_CARD=(y,h,rows)=>({t:'obj', x:10, y, w:460, h, bg:'#142A48', border:'#25476F', bw:1, radius:10, k:[
+    ...rows.map(([ic,title,sub,go],i)=>(
+      {t:'button', x:0, y:3+i*35, w:460, h:32, bw:0, act:[{go}], k:[
+        {t:'obj', x:10, align:'LEFT_MID', w:26, h:26, bg:'#204A78', bw:0, radius:5, k:[
+          {t:'label', text:ic, align:'CENTER', font:'mdi_icons', color:'#FFFFFF'}
+        ]},
+        {t:'label', text:title, x:48, y:-8, align:'LEFT_MID', font:'ui_font_medium', color:'#FFFFFF'},
+        {t:'label', text:sub, x:48, y:8, align:'LEFT_MID', font:'ui_font_small', color:'#93A9C4'},
+        {t:'label', text:'\u{F0142}', x:-12, align:'RIGHT_MID', font:'mdi_icons', color:'#93A9C4'}
+      ]}
+    ))
+  ]});
+  out['settings_page'] = [
+    ...SET_HDR('设置','settings_datetime','home_page'),
+    SET_GRP('显示',41),
+    SET_GROUP_CARD(58,112,[
+      ['\u{F0599}', '显示与亮度', '亮度 · 夜间模式', 'settings_display'],
+      ['\u{F0594}', '待机与屏保', '屏保 · 唤醒', 'settings_standby'],
+      ['\u{F0004}', '个性化', '主题 · 壁纸', 'settings_personal']
+    ]),
+    SET_GRP('系统',173),
+    SET_GROUP_CARD(190,77,[
+      ['\u{F057E}', '声音', '音量 · 触摸音 · 提示音', 'settings_sound'],
+      ['\u{F02FD}', '系统信息', '设备 · 网络 · 硬件', 'settings_system']
+    ]),
+    {t:'button', x:10, y:278, w:460, h:32, bg:'#2BD98B', bw:0, radius:16, act:[{go:'home_page'}], k:[
+      {t:'label', text:'保存并退出', align:'CENTER', font:'ui_font_medium', color:'#04140C'}
+    ]}
+  ];
+  // 统一间距：分组字→下方卡片 2px（12px 字行高 15px），卡片→卡片 10px（以夜间/自动夜间为准）
+  const GRP_AT=(text,cardY)=>SET_GRP(text,cardY-16);
+  // 显示与亮度
+  out['settings_display'] = [
+    ...SET_HDR('显示与亮度','settings_display_datetime'),
+    SET_SLIDER_CARD('\u{F00E0}','屏幕亮度','disp_bright_val','disp_brightness_slider',100,56),
+    SET_SLIDER_CARD('\u{F05CC}','卡片透明度','card_opa_val','card_opa_slider',50,136),
+    SET_TOGGLE_ROW('disp_night_btn','\u{F0594}','夜间模式','手动降亮至 75%','disp_night_knob',216),
+    SET_TOGGLE_ROW('disp_autonight_btn','\u{F0599}','自动夜间模式','22:00–6:00 按系统时间生效','disp_autonight_knob',266)
+  ];
+  // 待机与屏保（R51：下方三卡整体上移 16px，首卡→环境卡间距 26→10px，与其它页一致）
+  out['settings_standby'] = [
+    ...SET_HDR('待机与屏保','settings_standby_datetime'), GRP_AT('待机样式',58),
+    SET_CARD(58,44,[
+      SET_ICO('\u{F0594}',0),
+      {t:'label', text:'待机屏保', x:50, y:-9, align:'LEFT_MID', font:'ui_font_medium', color:'#FFFFFF'},
+      {t:'label', text:'无操作超时后自动进入', x:50, y:9, align:'LEFT_MID', font:'ui_font_small', color:'#93A9C4'},
+      SET_TOGGLE('standby_auto_btn','standby_auto_knob')
+    ]),
+    SET_CARD(112,44,SET_OPT('std_style',['环境','时钟','背景图'],6)),
+    GRP_AT('待机超时',181),
+    // R84（参照 HCP R21）：原第 4 档「从不」改为独立「自动熄屏」开关（开=待机后再等同等时长熄屏；关=只待机永不熄屏）
+    SET_CARD(181,44,[
+      ...[0,1,2].map(i=>({t:'button', id:'set_std_time_opt_'+i, x:6+i*100, y:6, w:94, h:30,
+        bg:'#0F2038', border:'#25476F', bw:1, radius:6, act:[{ev:'setopt', name:'std_time', val:i}], k:[
+          {t:'label', id:'set_std_time_lbl_'+i, text:['1分钟','3分钟','5分钟'][i], align:'CENTER', font:'ui_font_medium', color:'#93A9C4'}
+        ]})),
+      {t:'button', id:'standby_soff_btn', x:306, y:6, w:148, h:30, bg:'#0F2038', border:'#25476F', bw:1, radius:6,
+        act:[{ev:'settoggle', id:'standby_soff_btn', knob:'standby_soff_knob'}], k:[
+          {t:'label', text:'自动熄屏', align:'LEFT_MID', x:10, font:'ui_font_medium', color:'#FFFFFF'},
+          {t:'obj', id:'standby_soff_track', align:'RIGHT_MID', x:-6, w:46, h:26, bg:'#33445E', bw:0, radius:13, k:[
+            {t:'obj', id:'standby_soff_knob', x:3, align:'LEFT_MID', w:20, h:20, bg:'#FFFFFF', bw:0, radius:10}
+          ]}
+        ]}
+    ]),
+    GRP_AT('唤醒方式（可多选）',251),
+    SET_CARD(251,44,SET_OPT('std_wake',['触摸','语音','通知'],6))
+  ];
+  // 个性化
+  out['settings_personal'] = [
+    ...SET_HDR('个性化','settings_personal_datetime'), GRP_AT('主题',58),
+    SET_CARD(58,44,SET_OPT('per_theme',['深蓝','灰黑','墨绿','暮紫','琥珀','酒红'],6)),
+    GRP_AT('壁纸',126)
+  ];
+  [['bg_starry','星空'],['bg_mountain','山水'],['bg_aurora','极光'],['bg_ocean','深海'],['bg_night','夜幕'],['bg_dawn','黎明']].forEach(([src,label],i)=>{
+    out['settings_personal'].push({t:'button', id:'wp_btn_'+i, x:20+(i%3)*150, y:126+Math.floor(i/3)*84, w:140, h:76,
+      bg:'#142A48', border:'#25476F', bw:1, radius:6, act:[{ev:'setwp', val:i}], k:[
+        {t:'image', x:0, y:0, w:140, h:76, src},
+        {t:'label', text:label, y:-4, align:'BOTTOM_MID', font:'ui_font_medium', color:'#FFFFFF'}
+      ]});
+  });
+  out['settings_personal'].push(
+    {t:'label', text:'Designed & Developed by Lambilly from Fujian Putian @ 2026', y:296, align:'TOP_MID', font:'ui_font_small', color:'#93A9C4'}
+  );
+  // 声音（R52：ASR CMD 并回上方卡片，整卡 y140 h164 → 底 304，不再单独成卡）
+  out['settings_sound'] = [
+    ...SET_HDR('声音','settings_sound_datetime'), GRP_AT('音量',58),
+    SET_SLIDER_CARD('\u{F057E}','系统音量','sound_vol_val','sound_vol_slider',75,58),
+    SET_CARD(140,164,[
+      {t:'obj', x:10, y:7, w:30, h:30, bg:'#204A78', bw:0, radius:5, k:[{t:'label', text:'\u{F0741}', align:'CENTER', font:'mdi_icons', color:'#FFFFFF'}]},
+      {t:'label', text:'触摸反馈音', x:50, y:11, font:'ui_font_medium', color:'#FFFFFF'},
+      SET_TOGGLE('sound_touch_btn','sound_touch_knob',9,'TOP_RIGHT'),
+      {t:'obj', x:10, y:47, w:30, h:30, bg:'#204A78', bw:0, radius:5, k:[{t:'label', text:'\u{F036C}', align:'CENTER', font:'mdi_icons', color:'#FFFFFF'}]},
+      {t:'label', text:'语音识别提示音', x:50, y:51, font:'ui_font_medium', color:'#FFFFFF'},
+      SET_TOGGLE('sound_voice_btn','sound_voice_knob',49,'TOP_RIGHT'),
+      {t:'obj', x:10, y:87, w:30, h:30, bg:'#204A78', bw:0, radius:5, k:[{t:'label', text:'\u{F009F}', align:'CENTER', font:'mdi_icons', color:'#FFFFFF'}]},
+      {t:'label', text:'通知提示音', x:50, y:91, font:'ui_font_medium', color:'#FFFFFF'},
+      SET_TOGGLE('sound_notify_btn','sound_notify_knob',89,'TOP_RIGHT'),
+      {t:'obj', x:10, y:127, w:30, h:30, bg:'#204A78', bw:0, radius:5, k:[{t:'label', text:'\u{F05CB}', align:'CENTER', font:'mdi_icons', color:'#FFFFFF'}]},
+      {t:'label', text:'ASR CMD', x:50, y:131, font:'ui_font_medium', color:'#FFFFFF'},
+      {t:'label', id:'sys_asr_cmd', text:'等待语音指令', x:-12, y:135, w:220, align:'TOP_RIGHT', ta:'RIGHT', lm:'CLIP', font:'ui_font_small', color:'#93A9C4'}
+    ])
+  ];
+  // 系统信息（HCP 设备 / 网络 / 维护按钮）
+  const sysRows=[['\u{F0004}','设备名称','sys_dev_name','HA移动面板'],
+    ['\u{F02FD}','设备 ID','sys_dev_id','ha-mobile-panel-xxxxxx'],
+    ['\u{F061A}','固件版本','sys_fw_ver','v2.0.0 · 20261230-R97']];
+  out['settings_system'] = [
+    ...SET_HDR('系统信息','settings_system_datetime'), GRP_AT('设备',58),
+    SET_CARD(58,82,sysRows.flatMap(([ic,lb,id,v],i)=>[
+      {t:'obj', x:10, y:-26+i*26, w:22, h:22, align:'LEFT_MID', bg:'#204A78', bw:0, radius:4, k:[
+        {t:'label', text:ic, align:'CENTER', font:'mdi_icons_12', color:'#FFFFFF'}
+      ]},
+      {t:'label', text:lb, x:42, y:-26+i*26, align:'LEFT_MID', font:'ui_font_medium', color:'#93A9C4'},
+      {t:'label', id, text:v, x:-12, y:-26+i*26, align:'RIGHT_MID', font:'ui_font_medium', color:'#FFFFFF'}
+    ])),
+    GRP_AT('网络',160)
+  ];
+  const netRows=[['\u{F0469}','WiFi 名称','sys_ssid','--'],['\u{F0A5F}','IP 地址','sys_ip','--'],
+    ['\u{F0EFE}','MAC 地址','sys_mac','--'],['\u{F05A9}','WiFi 信号','sys_wifi','--'],
+    ['\u{F06B0}','运行时长','sys_uptime','--']];
+  out['settings_system'].push(SET_CARD(160,116,netRows.flatMap(([ic,lb,id,v],i)=>[
+    {t:'obj', x:12, y:-44+i*22, w:18, h:18, align:'LEFT_MID', bg:'#204A78', bw:0, radius:4, k:[
+      {t:'label', text:ic, align:'CENTER', font:'mdi_icons_12', color:'#FFFFFF'}
+    ]},
+    {t:'label', text:lb, x:40, y:-44+i*22, align:'LEFT_MID', font:'ui_font_medium', color:'#93A9C4'},
+    {t:'label', id, text:v, x:-10, y:-44+i*22, w:280, align:'RIGHT_MID', ta:'RIGHT', lm:'CLIP', font:'ui_font_medium', color:'#FFFFFF'}
+  ])));
+  [['硬件信息','#1B3A5E','settings_hardware','setmaint'],['重启设备','#1B3A5E',null,'setmaint'],['恢复出厂设置','#7A2C38',null,'factory_confirm']].forEach(([tx,bg,go,evn],i)=>{
+    out['settings_system'].push({t:'button', x:10+i*154, y:286, w:144, h:28, bg, bw:0, radius:6,
+      act:[go?{go}:{ev:evn, val:tx}], k:[
+        {t:'label', text:tx, align:'CENTER', y:-2, font:'ui_font_medium', color:'#FFFFFF'}
+      ]});
+  });
+  // 硬件信息（参照 HCP settings_hardware，按 HMP 480×320 与 ES3C35P 板级配置适配）
+  const hwRows=[['\u{F0EE0}','主控','ESP32-S3 N16R8'],
+    ['\u{F035B}','存储','16MB Flash · 8MB PSRAM'],
+    ['\u{F0379}','屏幕','3.5" 480×320 · ST77922'],
+    ['\u{F0741}','触摸','ST77922 TDDI · I2C 0x55'],
+    ['\u{F05CB}','语音','ASRPRO · UART1'],
+    ['\u{F057E}','音频','ES8311 · I2S 48kHz/16bit'],
+    ['\u{F00E0}','背光','GPIO41 PWM · LEDC'],
+    ['\u{F0241}','供电','5V · 3.3V']];
+  out['settings_hardware'] = [
+    ...SET_HDR('硬件信息','settings_hardware_datetime','settings_system'), GRP_AT('本机硬件',58),
+    SET_CARD(58,250,hwRows.flatMap(([ic,lb,v],i)=>[
+      {t:'obj', x:10, y:-109+i*30, w:24, h:24, align:'LEFT_MID', bg:'#204A78', bw:0, radius:4, k:[
+        {t:'label', text:ic, align:'CENTER', font:'mdi_icons', color:'#FFFFFF'}
+      ]},
+      {t:'label', text:lb, x:44, y:-109+i*30, align:'LEFT_MID', font:'ui_font_medium', color:'#93A9C4'},
+      {t:'label', text:v, x:-12, y:-109+i*30, w:300, align:'RIGHT_MID', ta:'RIGHT', lm:'CLIP', font:'ui_font_medium', color:'#FFFFFF'}
+    ]))
+  ];
+  // ---- 待机 / 屏保（参照 HCP page_env.yaml 三种样式，480×320 适配；bg_opa 0 透出全局壁纸）----
+  out['env_page'] = [
+    {t:'obj', id:'env_dim_obj', x:0, y:0, w:480, h:320, bg:'#060911', bgo:0.40, bw:0},
+    // 样式 0：环境（日期农历 + 天气簇 + 中间毛玻璃时钟卡 + 底部语音条 + 唤醒提示）
+    {t:'label', id:'env_s0_date', x:20, y:14, font:'ui_font_song_sm', color:'#FFFFFF'},
+    {t:'label', id:'env_s0_lunar', x:20, y:36, font:'ui_font_small', color:'#93A9C4'},
+    {t:'label', id:'env_s0_wxicon', text:'\u{F0595}', align:'TOP_RIGHT', x:-86, y:12, font:'mdi_env_wx', color:'#FFD54F'},
+    {t:'label', id:'env_s0_wxtemp', text:'18℃', align:'TOP_RIGHT', x:-20, y:9, font:'ui_font_wx', color:'#FFD54F'},
+    {t:'label', id:'env_s0_wxcond', text:'晴 · 湿度 58%', align:'TOP_RIGHT', x:-20, y:40, font:'ui_font_small', color:'#FFFFFF'},
+    {t:'obj', id:'env_s0_card', align:'CENTER', y:-18, w:300, h:96, bg:'#0A1424', bgo:0.45, border:'#2E527C', bw:1, radius:24},
+    {t:'label', id:'env_clock_label', text:'20:49', align:'CENTER', y:-18, font:'ui_font_temp_mid', color:'#FFFFFF'},
+    {t:'obj', id:'env_s0_bar', align:'BOTTOM_MID', y:-48, w:260, h:34, bg:'#0A1424', bgo:0.55, border:'#34557A', bw:1, radius:9, k:[
+      {t:'label', id:'env_voice_mic', text:'\u{F036C}', x:0, y:0, align:'LEFT_MID', font:'mdi_icons', color:'#5FE3A1'},
+      {t:'label', id:'env_voice_label', text:'等待语音指令', x:26, y:0, align:'LEFT_MID', font:'ui_font_song_sm', color:'#93A9C4'}
+    ]},
+    {t:'label', id:'env_s0_tip', text:'轻触屏幕或语音唤醒', align:'BOTTOM_MID', y:-14, font:'ui_font_small', color:'#93A9C4'},
+    // 样式 1：时钟（顶部天气摘要 + 居中大时钟 + 日期农历 + 唤醒提示）
+    {t:'label', id:'env_s1_wx', text:'晴 18℃ · 湿度 58%', align:'TOP_MID', y:24, font:'ui_font_small', color:'#93A9C4'},
+    {t:'label', id:'env_s1_date', text:'12月27日 周日', align:'TOP_MID', y:196, font:'ui_font_song_sm', color:'#FFFFFF'},
+    {t:'label', id:'env_s1_lunar', text:'农历冬月十九', align:'TOP_MID', y:220, font:'ui_font_small', color:'#93A9C4'},
+    {t:'label', id:'env_s1_tip', text:'轻触屏幕或语音唤醒', align:'BOTTOM_MID', y:-14, font:'ui_font_small', color:'#93A9C4'},
+    // 样式 2：背景图（12% 轻蒙层亮出壁纸 + 左上日期农历 + 底部毛玻璃时钟/天气条）
+    {t:'label', id:'env_s2_date', text:'12月27日 周日', x:22, y:14, font:'ui_font_song_sm', color:'#FFFFFF'},
+    {t:'label', id:'env_s2_lunar', text:'农历冬月十九', x:22, y:36, font:'ui_font_small', color:'#FFFFFF'},
+    {t:'label', id:'env_s2_tip', text:'轻触屏幕或语音唤醒', align:'BOTTOM_MID', y:-14, font:'ui_font_small', color:'#FFFFFF'},
+    {t:'obj', id:'env_s2_bar', x:17, y:196, w:446, h:86, bg:'#06101C', bgo:0.60, border:'#2E4F76', bw:1, radius:18, k:[
+      {t:'label', id:'env_s2_clock', text:'20:49', align:'LEFT_MID', x:16, y:0, font:'ui_font_temp_mid', color:'#FFFFFF'},
+      {t:'label', id:'env_s2_wxicon', text:'\u{F0595}', align:'TOP_RIGHT', x:-86, y:17, font:'mdi_env_wx', color:'#FFD54F'},
+      {t:'label', id:'env_s2_wxtemp', text:'18℃', align:'TOP_RIGHT', x:-20, y:14, font:'ui_font_wx', color:'#FFD54F'},
+      {t:'label', id:'env_s2_wxcond', text:'晴 · 湿度 58%', align:'TOP_RIGHT', x:-20, y:46, font:'ui_font_small', color:'#FFFFFF'}
+    ]},
+    // R86：三状态图标行（通知 / 手机在线 / 车位），位置由 applyStandby 按待机样式切换
+    {t:'obj', id:'env_status_row', x:202, y:162, w:76, h:20, bgo:0, bw:0, radius:0, k:[
+      {t:'label', id:'env_bell_icon', text:'\u{F009F}', align:'LEFT_MID', x:0, y:0, font:'mdi_icons', color:'#93A9C4'},
+      {t:'label', id:'env_phone_icon', text:'\u{F011C}', align:'LEFT_MID', x:28, y:0, font:'mdi_icons', color:'#93A9C4'},
+      {t:'label', id:'env_parking_icon', text:'\u{F03E3}', align:'LEFT_MID', x:56, y:0, font:'mdi_icons', color:'#93A9C4'}
+    ]}
+  ];
+  // ---- 首次接入引导（参照 HCP page_provision.yaml，480×320 适配）----
+  out['provision_page'] = [
+    {t:'image', x:94, y:6, w:44, h:44, src:'icon_ha'},
+    {t:'label', text:'Home Assistant', x:146, y:10, font:'ui_font_xlarge', color:'#FFFFFF'},
+    {t:'label', text:'\u{F08BB}', align:'TOP_RIGHT', x:-16, y:12, font:'mdi_icons', color:'#93A9C4'},
+    {t:'label', text:'首次使用 · 快速接入', x:16, y:54, font:'ui_font_large', color:'#FFFFFF'},
+    {t:'obj', x:16, y:84, w:448, h:88, bg:'#16345C', border:'#34557A', bw:1, radius:6, k:[
+      {t:'label', text:'\u{F05A9}', x:14, y:7, font:'mdi_icons', color:'#59D98B'},
+      {t:'label', text:'步骤 1 · 连接配网热点', x:44, y:7, font:'ui_font_song_sm', color:'#59D98B'},
+      {t:'label', id:'prov_ssid', text:'热点名称：HMP Hotspot 3ca15c   密码：hmp12345', x:44, y:34, font:'ui_font_small', color:'#FFFFFF'},
+      {t:'label', text:'手机连上后自动弹出配网页，填入家里 WiFi 密码', x:44, y:58, font:'ui_font_small', color:'#93A9C4'}
+    ]},
+    {t:'obj', x:16, y:178, w:448, h:114, bg:'#16345C', border:'#34557A', bw:1, radius:6, k:[
+      {t:'label', text:'\u{F0003}', x:14, y:7, font:'mdi_icons', color:'#4FC3F7'},
+      {t:'label', text:'步骤 2 · 打开设备配置页', x:44, y:7, font:'ui_font_song_sm', color:'#4FC3F7'},
+      {t:'label', text:'在手机或电脑浏览器访问设备 IP：', x:44, y:30, font:'ui_font_small', color:'#FFFFFF'},
+      {t:'label', id:'prov_ip', text:'192.168.4.1', x:44, y:48, font:'ui_font_large', color:'#59D98B'},
+      {t:'label', text:'无需账号密码，浏览器直接打开', x:44, y:74, font:'ui_font_small', color:'#FFFFFF'},
+      {t:'label', text:'HA → 设置 → 应用 → ESPHome 采用设备', x:44, y:92, font:'ui_font_small', color:'#93A9C4'}
+    ]},
+    {t:'label', id:'prov_mac6', text:'MAC：EC:D6:1B:3C:A1:5C · 设备编号：3ca15c · HMP MQTT 3ca15c', x:16, y:300, font:'ui_font_small', color:'#93A9C4'}
+  ];
+  return out;
+})();
+
+
+/* 圆弧滑块拖动调温（鼠标/触摸） */
+function bindAcArcDrag(){
+  const pe=$('pg_climate_detail_page'); if(!pe || pe._arcDrag) return;
+  pe._arcDrag=true;
+  let dragging=false;
+  function setFromPoint(ev){
+    const svg=$('ac_arc'); if(!svg) return;
+    const r=svg.getBoundingClientRect();
+    const x=ev.clientX-r.left-158, y=ev.clientY-r.top-104;
+    let a=Math.atan2(y,x)*180/Math.PI;
+    if(a<0) a+=360;
+    if(a<135) a+=360;
+    const frac=Math.max(0, Math.min(1, (a-135)/270));
+    const ac=ST.ac[ST.acTarget], t=16+Math.round(frac*14);
+    if(t!==ac.temp){ ac.temp=t; applyClimateDetail(); toast('设定温度 '+t+'℃'); }
+  }
+  pe.addEventListener('pointerdown', ev=>{
+    if(ev.target.id==='ac_arc_hit' || ev.target.id==='ac_arc_knob'){ dragging=true; setFromPoint(ev); }
+  });
+  window.addEventListener('pointermove', ev=>{ if(dragging) setFromPoint(ev); });
+  window.addEventListener('pointerup', ()=>{ dragging=false; });
+}
+/* ================= 构建 DOM ================= */
+function setTextEl(e, text){
+  const s=String(text==null?'':text);
+  if(e._recolor) e.innerHTML=richHTML(s); else e.textContent=s;
+}
+function buildNode(n, parent){
+  const e=document.createElement('div');
+  if(n.t==='image'){
+    e.className='w img';
+    if(IMAGES[n.src]) e.style.backgroundImage='url('+IMAGES[n.src]+')';
+  } else if(n.t==='slider'){
+    e.className='w slider';
+    e.style.background='#23384F';
+    const ind=document.createElement('div'); ind.className='sl_ind'; ind.style.background=n.color||'#4FC3F7';
+    const kn=document.createElement('div'); kn.className='sl_kn'; kn.style.background='#FFFFFF';
+    e.appendChild(ind); e.appendChild(kn);
+    e._sl={ind,kn,min:n.min==null?0:n.min,max:n.max==null?100:n.max,val:n.val==null?0:n.val,id:n.id};
+  } else if(n.t==='label'){
+    e.className='w lbl'+(n.act?' act':'');
+    const f=FONTS[n.font]||{s:16,mdi:0};
+    e.style.fontSize=f.s+'px';
+    if(f.mdi) e.classList.add('mdi');
+    // 返回箭头统一白色（覆盖 1.0 基线与 2.0 覆盖层各页原配色）
+    if(n.text==='\u{F0141}') e.style.color='#FFFFFF';
+    else if(n.color) e.style.color=n.color;
+    if(n.ta==='CENTER') e.classList.add('tac');
+    else if(n.ta==='RIGHT') e.classList.add('tar');
+    if(n.lm==='CLIP') e.classList.add('clip');
+    else if(n.lm==='DOT') e.classList.add('dot');
+    else if(n.lm==='SCROLL_CIRCULAR') e.classList.add('clip');
+    else if(n.w!=null) e.classList.add('wrap');
+    if(n.ls!=null) e.style.letterSpacing=n.ls+'px';
+    if(n.topa!=null) e.style.opacity=n.topa;
+    if(n.recolor) e._recolor=1;
+    setTextEl(e, n.text);
+  } else {
+    e.className='w '+(n.t==='button'?'btn':(n.t==='container'?'cont':'obj'));
+    // 返回键无外框无卡片，箭头统一白色（空调/音乐二级已移除箭头 label）
+    if(n.t==='button' && (n.k||[]).some(c=>c.text==='\u{F0141}')){
+      e._isBack=1; n.border=null; n.bw=0; n.bg=null; n.bgo=0;
+    }
+    if(n.bg && (n.bgo==null || n.bgo>0)){
+      e.style.background=hexA(n.bg, n.bgo==null?1:n.bgo); e._baseBg=n.bg;
+      if(ICON_TILES.includes(String(n.bg).toLowerCase())) e._iconTile=1;
+    }
+    if(n.border && n.bw){ e.style.border=(n.bw||1)+'px solid '+n.border; e._baseBd=n.border; }
+    if(n.radius){
+      const lim=Math.min(n.w||999, n.h||999)/2;
+      e.style.borderRadius=Math.min(n.radius, lim)+'px';
+    }
+    if(n.opa!=null) e.style.opacity=n.opa;
+    if(n.scale!=null){ e.style.transform='scale('+n.scale+')'; e.style.transformOrigin='top left'; }
+    if(n.shadow) e.style.boxShadow='0 2px '+n.shadow+'px rgba(0,0,0,.45)';
+  }
+  if(n.w!=null) e.style.width=n.w+'px';
+  if(n.h!=null) e.style.height=n.h+'px';
+  if(n.hidden){ e.style.display='none'; e._hidden=1; }
+  e._n=n;
+  if(n.id){ idMap[n.id]=e; e.dataset.id=n.id; }
+  parent.appendChild(e);
+  (n.k||[]).forEach(ch=>buildNode(ch,e));
+  return e;
+}
+function buildAll(){
+  const host=$('pages');
+  MODEL.pages.forEach(p=>{
+    const pe=document.createElement('div');
+    pe.className='page'; pe.id='pg_'+p.id; pe.dataset.page=p.id;
+    // 所有页面根 bg_opa:0% 透出全局壁纸（与固件 bottom_layer 方案一致），不设不透明底色
+    host.appendChild(pe);
+    (PAGE_V2[p.id] || p.k || []).forEach(n=>buildNode(n,pe));
+    pe.addEventListener('click', ev=>{
+      if(p.id==='env_page'){ showPage('home_page'); return; }   // 待机画面：轻触任意处唤醒回首页
+      const t=ev.target;
+      const btn=(t && t.closest) ? t.closest('.btn,.lbl.act') : null;
+      if(btn && btn._n) onNodeClick(btn._n, ev);
+    });
+  });
+}
+
+/* ================= 首页 v1 / v2 切换 ================= */
+function clearPage(pe){
+  pe.querySelectorAll('[data-id]').forEach(e => { delete idMap[e.dataset.id]; });
+  pe.innerHTML = '';
+}
+function buildHome(){
+  const pe = $('pg_home_page'); if(!pe) return;
+  clearPage(pe);
+  const pg = MODEL.pages.find(p => p.id === 'home_page') || {};
+  const src = homeV2On ? HOME_V2 : (pg.k || []);
+  src.forEach(n => buildNode(n, pe));
+  layoutPage(pe);
+}
+function applyHome(){
+  if(!el('home_st_settings')) return;   // 旧版首页没有状态副标题
+  // 天气图标 + 右侧三行（温度 / 天气 / 湿度）；≥4 字天气降到 12px 避免 90px 宽溢出
+  const wc = ST.weather.cn;
+  txt('home_weather_icon', WX_ICON_V2[wc] || '\u{F0595}');
+  // 图标颜色随天气语义变化（R29 起全条件表对齐 HCP，见全局 WX_COLOR_V2）
+  colr('home_weather_icon', WX_COLOR_V2[wc] || '#93A9C4');
+  const wt=el('home_weather_top');
+  if(wt) wt.style.fontSize = (wc.length>=4 ? '12px' : '16px');
+  txt('home_weather_temp', Math.round(ST.weather.temp) + '℃');
+  txt('home_weather_top', wc);
+  txt('home_humidity_label', '湿度 ' + ST.weather.hum + '%');
+  // 设置：系统音量 / 静音（参照 HCP 首页设置键副标题）
+  txt('home_st_settings', ST.set.mute ? '静音' : ('音量' + ST.set.alertVol + '%'));
+  colr('home_st_settings', ST.set.mute ? '#FF9DB0' : '#93A9C4');
+  // R86：通知铃铛仅颜色表有无未读（去掉数字）；手机在线 / 车位同列三图标配色
+  statusIconColors();
+  homeTopbar();
+  // 场景：关联居家模式（在家模式 / 离家模式 / 影音模式 / 休息模式）
+  // R81：图标与左侧色块随模式联动（语义色/图标对齐场景二级页与固件 home_status_refresh）
+  const sc = ST.scene;
+  const SC_UI = {
+    home:  {txt:'在家模式', tcol:'#FFA726', icol:'#FFA726', ico:'\u{F0826}'},
+    away:  {txt:'离家模式', tcol:'#FF7A7A', icol:'#FF5252', ico:'\u{F0A48}'},
+    media: {txt:'影音模式', tcol:'#4FD8FA', icol:'#4FD8FA', ico:'\u{F0502}'},
+    rest:  {txt:'休息模式', tcol:'#B39DFF', icol:'#B39DFF', ico:'\u{F0594}'}
+  };
+  const sm = sc.away ? SC_UI.away : (sc.rest ? SC_UI.rest : (!sc.home ? SC_UI.media : SC_UI.home));
+  txt('home_st_scene', sm.txt); colr('home_st_scene', sm.tcol);
+  txt('home_scene_icon', sm.ico); colr('home_scene_icon', sm.icol);
+  setBg('home_scene_icon_box', hexA(sm.icol, 0.16));
+  // 音乐（R81：状态/配色对齐 HCP —— 播放中橙 / 已暂停黄 / 待机·设备离线蓝灰；播放中左侧图标旋转约 6s/圈）
+  const mst = ST.media.map(m => m.state);
+  let mtxt = '待机', mcol = '#8AA6C8';
+  if(mst.includes('playing')){ mtxt = '播放中'; mcol = '#FFA726'; }
+  else if(mst.includes('paused')){ mtxt = '已暂停'; mcol = '#FFD54F'; }
+  else if(mst.every(s => !s || s === 'unavailable' || s === 'unknown')){ mtxt = '设备离线'; mcol = '#8AA6C8'; }
+  txt('home_st_music', mtxt);
+  colr('home_st_music', mcol);
+  const hmi=el('home_music_icon'); if(hmi) hmi.classList.toggle('spin', !!mst.includes('playing'));
+  // 空调运行数
+  const acOn = ST.ac.filter(a => a.md !== 0).length;
+  txt('home_st_climate', acOn > 0 ? (acOn + ' 台运行') : '全部关闭');
+  colr('home_st_climate', acOn > 0 ? '#4FC3F7' : '#93A9C4');
+  // 灯光开启数：与二级各房间亮灯数之和一致（关联三级 I1/I2 物理灯，过道灯只在客厅）
+  const lOn = Array.from({length:6},(_,r)=>{
+    const off=ROOMS.OFF[r], cnt=ROOMS.CNT[r]; let n=0;
+    for(let k=0;k<cnt;k++){ const g=off+k, i1=ROOMS.I1[g], i2=ROOMS.I2[g];
+      if((i1>=0&&ST.lights[i1])||(i2>=0&&ST.lights[i2])) n++; }
+    return n;
+  }).reduce((a,b)=>a+b,0);
+  txt('home_st_light', lOn > 0 ? (lOn + ' 盏灯亮') : '全部关闭');
+  colr('home_st_light', lOn > 0 ? '#FFA726' : '#93A9C4');
+  // 窗帘关闭数
+  const cCl = ST.coverOpen.filter(v => !v).length;
+  txt('home_st_curtain', cCl > 0 ? (cCl + ' 幅关闭') : '全部打开');
+  colr('home_st_curtain', cCl > 0 ? '#B39DFF' : '#93A9C4');
+}
+/* ================= 设置二级：主题 / 滑块 / 开关 / 选项（参照 HCP） ================= */
+const SET_THEMES=[
+  {sel:'#2A5A8C',unsel:'#0F2038',accent:'#4FC3F7',edge:'#25476F',card:'#16345C',icon:'#204A78',bg:'#0A0F18',tint:'#1A3A66',opa:0.176,lit:'#33270F'},
+  {sel:'#3D4552',unsel:'#1B2026',accent:'#AEB8C4',edge:'#363D48',card:'#2B313B',icon:'#424B59',bg:'#101318',tint:'#000000',opa:0.47,lit:'#33270F'},
+  {sel:'#2C5A44',unsel:'#142B21',accent:'#59D98B',edge:'#2C5040',card:'#1B3B2E',icon:'#2E5E48',bg:'#0A1510',tint:'#1F5C45',opa:0.35,lit:'#33270F'},
+  {sel:'#5B3E86',unsel:'#211632',accent:'#B89CFF',edge:'#4E3868',card:'#33244D',icon:'#513A73',bg:'#140E1D',tint:'#4A2F7A',opa:0.35,lit:'#33270F'},
+  {sel:'#6B4A1E',unsel:'#241809',accent:'#FFB74D',edge:'#6B4E22',card:'#3A2A14',icon:'#523A1A',bg:'#161008',tint:'#C07820',opa:0.35,lit:'#4E3714'},
+  {sel:'#6E2E45',unsel:'#251017',accent:'#FF7E9C',edge:'#6E3348',card:'#3A1C28',icon:'#52283A',bg:'#160A0F',tint:'#9C2A4A',opa:0.35,lit:'#4A2A12'}
+];
+const THEME_NAMES=['深蓝','灰黑','墨绿','暮紫','琥珀','酒红'];
+const ICON_TILES=SET_THEMES.map(x=>x.icon.toLowerCase());
+const SET_WP=['星空','山水','极光','深海','夜幕','黎明'];
+// 拨动轨道关态：随主题但不随卡片透明度（透明 0% 时仍清晰可见，与固件 cfg_v2 同源）
+const TOGGLE_OFF=['#33445E','#3D4552','#2F4A3D','#46365E','#4E3A1F','#4D2635'];
+const SET_TOGGLES={
+  disp_night_btn:['night','夜间模式'], disp_autonight_btn:['autoNight','自动夜间模式'],
+  standby_auto_btn:['autoSleep','待机屏保'],
+  sound_touch_btn:['touchSound','触摸反馈音'], sound_voice_btn:['voiceSound','语音识别提示音'],
+  sound_notify_btn:['notifySound','通知提示音']
+};
+function setSliderVal(e,v){
+  const s=e._sl; if(!s) return;
+  const pct=Math.max(0,Math.min(1,(v-s.min)/(s.max-s.min||1)));
+  s.kn.style.left=(pct*100)+'%';
+  s.ind.style.width=(pct*100)+'%';
+  s.val=v;
+}
+function bindSettingSliders(){
+  document.querySelectorAll('.slider').forEach(e=>{
+    if(e._bound) return; e._bound=true;
+    setSliderVal(e,e._sl.val);
+    let drag=false;
+    const upd=(x,final)=>{
+      const r=e.getBoundingClientRect();
+      const pct=Math.max(0,Math.min(1,(x-r.left)/(r.width||1)));
+      const v=Math.round(e._sl.min+pct*(e._sl.max-e._sl.min));
+      setSliderVal(e,v);
+      if(final && e._sl.id) handleEv({ev:'setslider', id:e._sl.id, val:v});
+    };
+    e.addEventListener('pointerdown',ev=>{ drag=true; upd(ev.clientX,false); ev.stopPropagation(); });
+    window.addEventListener('pointermove',ev=>{ if(drag) upd(ev.clientX,false); });
+    window.addEventListener('pointerup',ev=>{ if(drag){ drag=false; upd(ev.clientX,true); } });
+  });
+}
+function applySettings(){
+  const S=ST.set, th=SET_THEMES[S.theme]||SET_THEMES[0];
+  Object.keys(SET_TOGGLES).forEach(bid=>{
+    const [field]=SET_TOGGLES[bid];
+    const knob=bid.replace('_btn','_knob');
+    const b=el(bid); if(!b) return;
+    b.style.background=S[field]?'#2BD98B':TOGGLE_OFF[S.theme];
+    const k=el(knob); if(k){ k._n.x=S[field]?23:3; k.style.left=k._n.x+'px'; }
+  });
+  const opt=(prefix,n,sel)=>{
+    for(let i=0;i<n;i++){
+      const b=el('set_'+prefix+'_opt_'+i), l=el('set_'+prefix+'_lbl_'+i);
+      if(b){ b.style.background=(i===sel)?th.sel:th.unsel; b._baseBg=b.style.background; b.style.borderColor=th.edge; }
+      if(l) l.style.color=(i===sel)?'#FFFFFF':'#93A9C4';
+    }
+  };
+  opt('std_style',3,S.standbyStyle);
+  // R84：三档 1/3/5 分钟（旧「从不」已迁成 待机屏保关+60s）；自动熄屏为独立开关胶囊
+  const ti=[60,180,300].indexOf(S.sleepTimeout);
+  opt('std_time',3,ti<0?0:ti);
+  const sob=el('standby_soff_btn');
+  if(sob){ sob.style.background=th.unsel; sob._baseBg=th.unsel; sob.style.borderColor=th.edge; }
+  const sot=el('standby_soff_track');
+  if(sot){ sot.style.background=S.autoScreenOff?'#2BD98B':TOGGLE_OFF[S.theme]; }
+  const sok=el('standby_soff_knob');
+  if(sok){ sok._n.x=S.autoScreenOff?23:3; sok.style.left=sok._n.x+'px'; }
+  opt('std_wake',3,-1);
+  [['set_std_wake_opt_0','set_std_wake_lbl_0',S.wakeTouch],
+   ['set_std_wake_opt_1','set_std_wake_lbl_1',S.wakeVoice],
+   ['set_std_wake_opt_2','set_std_wake_lbl_2',S.wakeNotify]].forEach(([bid,lid,on])=>{
+    const b=el(bid); if(b){ b.style.background=on?th.sel:th.unsel; b._baseBg=b.style.background; b.style.borderColor=th.edge; }
+    colr(lid,on?'#FFFFFF':'#93A9C4');
+  });
+  opt('per_theme',6,S.theme);
+  for(let i=0;i<6;i++){
+    const w=el('wp_btn_'+i);
+    if(w) w.style.borderColor=(i===S.wp)?th.accent:th.edge;   // 保留原始 _baseBd，保证切主题幂等
+  }
+  txt('disp_bright_val',S.bright+'%');
+  txt('card_opa_val',S.cardOpa+'%');
+  txt('sound_vol_val',S.mute?'静音':S.alertVol+'%');
+  colr('sound_vol_val',S.mute?'#FF9DB0':'#FFFFFF');
+  const ac=ST.asrCmd||'';
+  txt('sys_asr_cmd', (!ac || /idle|Idle/.test(ac)) ? '等待语音指令' : ac.slice(0,28));
+  const bs=el('disp_brightness_slider'), cs=el('card_opa_slider'), ss=el('sound_vol_slider');
+  if(bs) setSliderVal(bs,S.bright);
+  if(cs) setSliderVal(cs,S.cardOpa);
+  if(ss) setSliderVal(ss,S.alertVol);
+  [bs,cs,ss].forEach(e=>{ if(e&&e._sl) e._sl.ind.style.background=th.accent; });
+  applyWall(); applyStandby(); applyHome();
+  applyScene(); applyLightDetail(); applyClimateDetail(); applyCurtainPage();
+}
+// 全局壁纸 + 主题色调（参照 HCP bottom_layer；待机 / 引导页 bg_opa 0 透出）
+function applyWall(){
+  const S=ST.set, t=SET_THEMES[S.theme]||SET_THEMES[0];
+  const w=$('wall'), tint=$('wall-tint'), src=IMAGES['bg_'+['starry','mountain','aurora','ocean','night','dawn'][S.wp]];
+  if(w){
+    w.style.backgroundColor=t.bg;
+    w.style.backgroundImage=src?('url('+src+')'):'none';
+    w.style.backgroundSize='cover'; w.style.backgroundPosition='center';
+  }
+  if(tint) tint.style.background=hexA(t.tint,t.opa);
+  // 卡片透明度对全局有效 + 同一主题下卡片背景色统一（含返回键与设置小图标卡，与固件 hmp_apply_cards 一致）
+  const copa=S.cardOpa/100;
+  // 非卡片背景（页面底 / 蒙层 / 毛玻璃条 / 滑块轨道 / 分隔条）随主题联动，保留各自 bg_opa；与固件 cfg_v2 hmp_apply_theme 同源
+  const TH_MAP=[
+    ['#0a0f18','#101318','#0a1510','#140e1d','#161008','#160a0f'],   // 页面底
+    ['#060911','#0b0d12','#050e09','#0d0914','#0b0703','#0b0407'],   // 蒙层
+    ['#0a1424','#141820','#0c1c15','#1a1228','#1c1409','#1c0e13'],   // 毛玻璃
+    ['#2a303c','#333a45','#26362e','#3a304a','#3d3122','#3e2830']    // 轨道
+  ];
+  const BG_GROUP={};
+  TH_MAP.forEach((arr,g)=>arr.forEach(c=>BG_GROUP[c]=g));
+  BG_GROUP['#0b1724']=0; BG_GROUP['#06101c']=2;
+  BG_GROUP['#3a404c']=3; BG_GROUP['#23384f']=3;
+  const BG_SET=new Set(Object.keys(BG_GROUP));
+  document.querySelectorAll('#pages .w').forEach(e=>{
+    if(!e._baseBg) return;
+    const base=String(e._baseBg).toLowerCase(), g=BG_GROUP[base];
+    if(g===undefined) return;
+    const m=(e.style.backgroundColor||'').match(/rgba?\([^)]*?,\s*([\d.]+)\)/);
+    const alpha=m?parseFloat(m[1]):1;
+    e.style.background=hexA(TH_MAP[g][S.theme],alpha);
+    e.style.borderColor=t.edge;
+  });
+  // 四套主题的卡片色全部纳入（item._baseBg 可能已被上次主题改写），否则切换主题后旧主题色卡片无法命中
+  const BASE_TONES=['#142a48','#16345c','#1d4372','#142438','#14243c','#12253f','#16344a','#2a3240','#0f2038','#1b3a5e','#1b2026','#142b21','#211632',...SET_THEMES.map(x=>x.card.toLowerCase())];
+  const EDGE_TONES=new Set(['#25476f','#2a5a8c','#34557a','#2e527c','#2e4f76','#5a6472']);
+  const SET_OPTS=new Set(['set_std_style_opt_0','set_std_style_opt_1','set_std_style_opt_2',
+    'set_std_time_opt_0','set_std_time_opt_1','set_std_time_opt_2','standby_soff_btn',
+    'set_std_wake_opt_0','set_std_wake_opt_1','set_std_wake_opt_2',
+    'set_per_theme_opt_0','set_per_theme_opt_1','set_per_theme_opt_2','set_per_theme_opt_3',
+    'set_per_theme_opt_4','set_per_theme_opt_5']);
+  document.querySelectorAll('#pages .w').forEach(e=>{
+    if(SET_TOGGLES[e.id]) return;   // 拨动轨道不随卡片透明度变化，保持 100% 可见
+    if(e.id==='v2mp_zone1'||e.id==='v2mp_zone2'){ e.style.background=th.unsel; e.style.borderColor=t.edge; return; } // 音乐 Zone 胶囊走主题 unsel，不按卡片着色
+    if(SET_OPTS.has(e.id)){ e.style.background=hexA(e._baseBg||e.style.background,1); e.style.borderColor=t.edge; return; } // 设置选项胶囊统一不透明
+    if(e.textContent.trim()==='\u{F0141}') e.style.color='#FFFFFF';  // 返回箭头统一白色
+    if(e._isBack){ e.style.background='transparent'; e.style.border='none'; return; } // 返回键无卡片无外框
+    if(e._iconTile || (e._baseBg && ICON_TILES.includes(String(e._baseBg).toLowerCase()))){
+      e.style.background=hexA(t.icon,copa); e._baseBg=t.icon; return;  // 设置图标小卡片：主题色 + 全局卡片透明度
+    }
+    // 所有蓝系未激活按键框线随主题 edge 联动（语义色边框保持原样）
+    if(e._baseBd){
+      const bd=String(e._baseBd).toLowerCase();
+      if(EDGE_TONES.has(bd)) e.style.borderColor=t.edge;
+    }
+    if(!e._baseBg) return;
+    if((parseFloat(e.style.borderRadius)||0)<4 || (e._n?.w||0)<16 || (e._n?.h||0)<16) return;
+    const base=String(e._baseBg).toLowerCase();
+    if(BG_SET.has(base)) return;
+    if(!BASE_TONES.includes(base)) return;
+    e.style.background=hexA(t.card,copa);
+    e.style.borderColor=t.edge;
+  });
+  document.querySelectorAll('#wpick button').forEach(b=>b.classList.toggle('sel', +b.dataset.i===S.wp));
+  document.querySelectorAll('#tpick button').forEach(b=>b.classList.toggle('sel', +b.dataset.i===S.theme));
+}
+// 系统信息页：参照 HCP 加固件版本标识（版本胶囊，标题栏右侧）
+function patchSystemVersion(){
+  if($('fwver')) $('fwver').textContent = FW_VERSION;   // 侧栏副标题同源
+  const pe = $('pg_system_page'); if(!pe) return;
+  const chip = document.createElement('div');
+  chip.textContent = FW_VERSION;
+  chip.style.cssText = 'position:absolute;left:118px;top:64px;height:20px;line-height:18px;padding:0 9px;border-radius:10px;' +
+    "font-family:'NotoSC','Microsoft YaHei',sans-serif;font-weight:600;font-size:12px;color:#8FD3FF;" +
+    'background:rgba(79,195,247,.12);border:1px solid #2B5F86;white-space:nowrap;pointer-events:none';
+  pe.appendChild(chip);
+}
+
+/* ================= 布局（LVGL align 规则） ================= */
+function layoutPage(pgEl){
+  // pw/ph 为父对象外框尺寸，bw/bh 为父对象边宽（LVGL: 左/上起点 = 外框 + 边框）
+  const walk=(parent,pw,ph,bw,bh)=>{
+    bw=bw||0; bh=bh||0;
+    for(const ch of parent.children){
+      if(!ch.classList || !ch.classList.contains('w')) continue;
+      const n=ch._n;
+      const w=(n.w!=null)?n.w:ch.offsetWidth;
+      const h=(n.h!=null)?n.h:ch.offsetHeight;
+      const nx=n.x||0, ny=n.y||0;
+      const cw=pw-bw*2, chh=ph-bh*2;
+      const xl=bw+nx, xm=(pw-w)/2+nx, xr=cw-w+bw+nx;
+      const yt=bh+ny, ym=(ph-h)/2+ny, yb=chh-h+bh+ny;
+      let x=0,y=0;
+      switch(n.align||'TOP_LEFT'){
+        case 'TOP_LEFT':    x=xl; y=yt; break;
+        case 'TOP_MID':     x=xm; y=yt; break;
+        case 'TOP_RIGHT':   x=xr; y=yt; break;
+        case 'LEFT_MID':    x=xl; y=ym; break;
+        case 'CENTER':      x=xm; y=ym; break;
+        case 'RIGHT_MID':   x=xr; y=ym; break;
+        case 'BOTTOM_LEFT': x=xl; y=yb; break;
+        case 'BOTTOM_MID':  x=xm; y=yb; break;
+        case 'BOTTOM_RIGHT':x=xr; y=yb; break;
+      }
+      ch.style.left=Math.round(x*10)/10+'px';
+      ch.style.top=Math.round(y*10)/10+'px';
+      if(n.k && n.k.length){
+        const cbw=(n.border && n.bw)?n.bw:0;
+        walk(ch,w,h,cbw,cbw);
+      }
+    }
+  };
+  walk(pgEl,480,320,0,0);
+}
+function relayoutAll(){
+  MODEL.pages.forEach(p=>{
+    const e=$('pg_'+p.id);
+    if(e && e.classList.contains('on')) layoutPage(e);
+  });
+}
+function showPage(name){
+  if(!MODEL.pages.some(p=>p.id===name)) return;
+  document.querySelectorAll('.page').forEach(p=>p.classList.remove('on'));
+  const elp=$('pg_'+name);
+  if(!elp) return;
+  elp.classList.add('on');
+  // 切页时重建 idMap，使动态刷新写到当前页节点
+  elp.querySelectorAll('[data-id]').forEach(e=>{ idMap[e.dataset.id]=e; });
+  layoutPage(elp);
+  ST.page=name;
+  if(name==='music_page') ST.mediaZone=0;
+  applyMusicPlayer();
+  if(name==='notify_page') markReadCurrent();
+  document.querySelectorAll('#jump button').forEach(b=>b.classList.toggle('sel', b.dataset.p===name));
+  applyMusicZones();
+  syncRuntime();
+}
+function syncRuntime(){
+  applyClock(); applyBattery(); applyStates(); applyOffline();
+  if(ST.page==='env_page') applyStandby();
+}
+
+/* ================= 动态状态渲染 ================= */
+function pad2(n){ return String(n).padStart(2,'0'); }
+function weatherStr(){ return ST.weather.cn + (ST.weather.temp!=null ? Math.round(ST.weather.temp)+'℃' : ''); }
+function tick(){
+  applyClock();
+  if(ST.page==='dashboard_page') applyDashboard();
+}
+function applyClock(){
+  const d=new Date();
+  const hm=pad2(d.getHours())+':'+pad2(d.getMinutes());
+  CLOCK_IDS.forEach(id=>txt(id, hm));
+  const wd='日一二三四五六'[d.getDay()];
+  if(homeV2On) txt('home_date_label', (d.getMonth()+1)+'月'+d.getDate()+'日 周'+wd);
+  else txt('home_date_label', d.getFullYear()+'年'+(d.getMonth()+1)+'月'+d.getDate()+'日');
+  const ws=weatherStr();
+  WEATHER_IDS.forEach(id=>txt(id, ws));
+  if(homeV2On){
+    txt('home_lunar_label', '农历'+lunarText(d));
+    const wc=ST.weather.cn, wt=el('home_weather_top');
+    if(wt) wt.style.fontSize = (wc.length>=4 ? '12px' : '16px');
+    txt('home_weather_temp', Math.round(ST.weather.temp)+'℃');
+    txt('home_weather_top', wc);
+    txt('home_humidity_label', '湿度 '+ST.weather.hum+'%');
+  }
+  txt('env_weather_label', ST.weather.cn+' '+Math.round(ST.weather.temp)+'℃');
+  txt('home_time_label', (d.getMonth()+1)+'月'+d.getDate()+'日 星期'+wd+' '+hm);
+}
+function batteryPct(v){ let p=Math.round((v-3.3)*90/0.7); return Math.max(3, Math.min(100, p)); }
+function homeTopbar(){
+  const pct=batteryPct(ST.battery), pw=pct>=100?48:(pct>=10?38:28);
+  // 铃铛已移至时钟与天气之间；顶栏仅 WIFI / 电池 / 百分比（右移 10px，与固件 R23 同源）
+  const wifiL=432-pw, batL=460-pw;
+  const setL=(id,l)=>{ const e=el(id); if(e){ e.style.right=''; e.style.left=l+'px'; } };
+  setL('home_wifi_icon',wifiL); setL('home_battery_icon',batL);
+  setL('home_offline_icon',wifiL-26);
+  // R24：首页离线断云角标（#offline 顶层图层）同步贴在 WIFI 左侧，间距 6px
+  const oh=document.querySelector('#offline .oi-home');
+  if(oh) oh.style.left=(wifiL-26)+'px';
+}
+function applyBattery(){
+  const v=ST.battery; let col='#FF5252', ico='\u{F12A1}';
+  if(v>=4.0){ col='#59D98B'; ico='\u{F12A3}'; }
+  else if(v>=3.5){ col='#FFFFFF'; ico='\u{F12A2}'; }
+  else if(v>=3.3){ col='#FFD54F'; ico='\u{F12A1}'; }
+  txt('home_battery_icon', ico); colr('home_battery_icon', col);
+  txt('home_battery_pct', batteryPct(v)+'%');
+  txt('home_wifi_icon', ST.wifi?'\u{F05A9}':'\u{F05AA}');
+  colr('home_wifi_icon','#FFFFFF');
+  // 顶栏图标组（铃铛/数字/WIFI/电池）统一自适应定位，与固件 hmp_home_topbar_layout 同源
+  homeTopbar();
+  // 首页语音助手状态（参照 HCP：空闲 / 聆听中 / 执行中，文字与图标同色）
+  const ac=ST.asrCmd||'';
+  let vs='空闲';
+  if(/LISTEN|listening|聆听/.test(ac)) vs='聆听中';
+  else if(ac && !/idle|Idle|等待语音指令/.test(ac)) vs='执行中';
+  txt('home_voice_state', vs);
+  const vc=vs==='聆听中'?'#4DD0E1':(vs==='执行中'?'#FFD54F':'#93A9C4');
+  colr('home_voice_state', vc);
+  colr('home_voice_icon', vs==='空闲'?'#5FE3A1':vc);
+  // 麦克风 + 状态在首行水平居中：icon 20 + 间距 4 + 文字（12px/字）
+  const voi=el('home_voice_icon'), vos=el('home_voice_state');
+  if(voi&&vos){
+    const vx0=Math.round((480-(24+vs.length*16))/2);
+    voi.style.left=vx0+'px'; vos.style.left=(vx0+24)+'px';
+  }
+}
+// R86：三状态图标配色（首页 + 待机同源；对应固件 hmp_status_icons.h）
+function statusIconColors(){
+  const un = ST.notifies.filter(x => x.unread).length;
+  const ncol = un > 0 ? '#FFD54F' : '#93A9C4';
+  const PHONE_COLOR = {none:'#93A9C4', nova13:'#FFA726', nova12:'#FF7EB3', both:'#59D98B'};
+  const PARK_COLOR  = {free:'#59D98B', xuanyi:'#FFA726', byd:'#FF7EB3'};
+  const pcol = PHONE_COLOR[ST.phoneOnline] || '#93A9C4';
+  const ccol = PARK_COLOR[ST.parkingState] || '#93A9C4';
+  ['home_notify_icon','env_bell_icon'].forEach(i=>colr(i,ncol));
+  ['home_phone_icon','env_phone_icon'].forEach(i=>colr(i,pcol));
+  ['home_parking_icon','env_parking_icon'].forEach(i=>colr(i,ccol));
+}
+function applyOffline(){
+  const o=$('offline'); if(!o) return;
+  o.classList.toggle('on', !!ST.offline);
+  o.classList.toggle('home', ST.page==='home_page');
+}
+// 场景键：home / rest / away 互斥整卡高亮；tv / voice / motion 独立开关
+const SCENE_DEF={
+  home:{c:'#FFA726'},
+  rest:{c:'#B39DFF'},
+  away:{c:'#FF5252'},
+  tv:{c:'#59D98B', on:'\u{F0502}', off:'\u{F083B}'},
+  voice:{c:'#4FD8FA', on:'\u{F00E6}', off:'\u{F0581}'},
+  motion:{c:'#FFD54F', on:'\u{F0D91}', off:'\u{F1435}'}
+};
+function cardBg(){ const t=SET_THEMES[ST.set.theme]||SET_THEMES[0]; return hexA(t.card, ST.set.cardOpa/100); }
+function selBg(){ const t=SET_THEMES[ST.set.theme]||SET_THEMES[0]; return hexA(t.sel, ST.set.cardOpa/100); }
+function cardEdge(){ const t=SET_THEMES[ST.set.theme]||SET_THEMES[0]; return t.edge; }
+function litBg(){ const t=SET_THEMES[ST.set.theme]||SET_THEMES[0]; return t.lit||'#33270F'; }
+function applyScene(){
+  Object.keys(SCENE_DEF).forEach(k=>{
+    const btn=el('scene_btn_'+k); if(!btn) return;
+    const on=!!ST.scene[k], base=SCENE_DEF[k].c;
+    // R25 恢复：场景激活态整卡底色回到各自语义色（红色/紫色/青色/黄色/绿色/橙色），未激活走主题卡片底
+    setBg(btn, on?base:cardBg());
+    setBd(btn, on?base:cardEdge());
+    setBg(el('scene_line_'+k), on?'#FFFFFF':base);
+    colr('scene_icon_'+k, on?'#FFFFFF':base);
+    if(SCENE_DEF[k].on) txt('scene_icon_'+k, on?SCENE_DEF[k].on:SCENE_DEF[k].off);
+  });
+}
+function roomOn(r){
+  const off=ROOMS.OFF[r], cnt=ROOMS.CNT[r];
+  for(let i=0;i<cnt;i++){
+    const g=off+i;
+    const ids=[ROOMS.I1[g], ROOMS.I2[g]];
+    for(const idx of ids){ if(idx>=0 && idx<ST.lights.length && ST.lights[idx]) return true; }
+  }
+  return false;
+}
+function applyLightPage(){
+  for(let r=0;r<6;r++){
+    const c=roomOn(r)?'#FFA726':'#93A9C4';
+    colr('icon_light_'+(r+1), c);
+    setBg(el('light_line_'+(r+1)), c);
+  }
+}
+// 灯光三级 2.0：6 键房（客厅/餐厅/主卧）2 列×3 行横卡，左侧竖线内缩 11px、键名右侧加 44px 电源图标；
+// 其余 3 键房仍竖排，键名下方加 44px 电源图标
+function applyLightDetail(){
+  const r=ST.room, n=ROOMS.CNT[r], off=ROOMS.OFF[r];
+  txt('detail_light_name', ROOMS.RN[r]+'\u00B7灯光');
+  const pair=(n===6);
+  for(let i=0;i<6;i++){
+    const cell=el('light_cell_'+i); if(!cell) continue;
+    const ln=el('light_cell_line_'+i), ic=el('light_cell_icon_'+i), nm=el('light_cell_name_'+i), pw=el('light_cell_pwr_'+i);
+    if(i>=n){ cell.style.display='none'; continue; }
+    cell.style.display='';
+    let x,y,w,h,vert;
+    if(pair){
+      x=(i%2===0)?10:246; y=60+Math.floor(i/2)*87;
+      w=(i%2===0)?225:224; h=75; vert=false;
+    } else {
+      w=Math.floor((460-(n-1)*11)/n); x=10+i*(w+11); y=60; h=249; vert=true;
+    }
+    cell._n.align='TOP_LEFT'; cell._n.x=x; cell._n.y=y; cell._n.w=w; cell._n.h=h;
+    cell.style.width=w+'px'; cell.style.height=h+'px';
+    // R81：横卡内容整体右移 7px（竖线 x 9→16 对齐二级页顶部横线上边距 16）；竖卡内容整体下移 2px（横线 y 14→16）
+    const lw=vert?Math.floor(w*4/5):4, lh=vert?4:44;
+    ln._n.align=vert?'TOP_MID':'LEFT_MID'; ln._n.x=vert?0:16; ln._n.y=vert?16:0; ln._n.w=lw; ln._n.h=lh;
+    ln.style.width=lw+'px'; ln.style.height=lh+'px';
+    // 图标
+    ic._n.align=vert?'CENTER':'LEFT_MID'; ic._n.x=vert?0:31; ic._n.y=vert?-50:0;
+    // 名称
+    const nw=vert?w-12:64;
+    nm._n.align=vert?'CENTER':'LEFT_MID'; nm._n.x=vert?0:83; nm._n.y=vert?5:0; nm._n.w=nw;
+    nm._n.ta=vert?'CENTER':'LEFT';
+    nm.style.width=nw+'px';
+    nm.classList.toggle('tac', vert);
+    nm.classList.remove('wrap','clip','dot');
+    // 电源图标（与灯图标同为 mdi_icons_44）：横卡右移 5px；竖卡两图标不动，文字上下居中
+    if(pw){ pw._n.align=vert?'CENTER':'LEFT_MID'; pw._n.x=vert?0:156; pw._n.y=vert?60:0; }
+    // 文本：两字键名中间插 1 字宽全角空格占位，与三字键名等宽（六键/三键均适用）
+    const g=off+i, raw=ROOMS.N[g];
+    txt('light_cell_name_'+i, (raw.length===2) ? raw[0]+'\u3000'+raw[1] : raw);
+    let icol='#93A9C4', ncol='#FFFFFF', bg=cardBg(), bd=cardEdge();
+    if(r===5 && i===2){
+      // 阳台第三格：晾衣架（本地动作态驱动，无灯状态）
+      const s=ST.airer;
+      if(s===0){ txt('light_cell_icon_'+i,'\u{F0737}'); icol='#59D98B'; bg=litBg(); bd='#59D98B'; }
+      else if(s===1){ txt('light_cell_icon_'+i,'\u{F072E}'); icol='#FF7EB3'; bg=litBg(); bd='#FF7EB3'; }
+      else if(s===2){ txt('light_cell_icon_'+i,'\u{F03E4}'); icol='#FFA726'; bg=litBg(); bd='#FFA726'; }
+      else { txt('light_cell_icon_'+i,'\u{F02C8}'); }
+    } else {
+      const i1=ROOMS.I1[g], i2=ROOMS.I2[g];
+      const on=(i1>=0 && i1<ST.lights.length && ST.lights[i1]) || (i2>=0 && i2<ST.lights.length && ST.lights[i2]);
+      txt('light_cell_icon_'+i, ROOMS.CAT[g]);
+      if(on){ icol='#FFA726'; bg=litBg(); bd='#FFA726'; }  // R53：开启态暖橙深底（HCP 同款）
+    }
+    ncol='#FFFFFF';   // R52：灯光三级灯名统一白色，不随开关变色
+    colr('light_cell_icon_'+i, icol);
+    colr('light_cell_name_'+i, ncol);
+    colr('light_cell_pwr_'+i, icol);
+    setBg(ln, icol);
+    setBg(cell, bg);
+    setBd(cell, bd);
+  }
+  if(ST.page==='light_detail_page') layoutPage($('pg_light_detail_page'));
+}
+const COVER_NAMES=['餐厅窗帘','阳台左窗帘','主卧窗帘','次卧窗帘','书房窗帘','阳台右窗帘'];
+function coverIcons(idx, open){
+  const blind=(idx===3 || idx===4);
+  return open ? (blind?'\u{F1A2B}':'\u{F1846}') : (blind?'\u{F1A2C}':'\u{F1847}');
+}
+function applyCurtainPage(){
+  for(let k=1;k<=6;k++){
+    const idx=COVER_CARD_IDX[k-1], open=!!ST.coverOpen[idx];
+    const col=open?'#FFD54F':'#B39DFF';
+    txt('icon_cover_'+k, coverIcons(idx, open));
+    colr('icon_cover_'+k, col);
+    setBg(el('cover_line_'+k), col);
+  }
+}
+function applyCurtainDetail(){
+  const idx=ST.coverTarget, open=!!ST.coverOpen[idx];
+  txt('detail_curtain_name', COVER_NAMES[idx]);
+  let st, showOpen=open;
+  if(ST.coverCmd==='opening'){ st='打开中'; showOpen=true; }
+  else if(ST.coverCmd==='closing'){ st='关闭中'; showOpen=false; }
+  else if(ST.coverCmd==='stopped'){ st='已暂停'; }
+  else if(open){ st='已打开'; }
+  else { st='已关闭'; }
+  const big=el('detail_curtain_img');
+  if(big) big.style.backgroundImage='url('+IMAGES[((idx===3||idx===4)?'cab_blind_':'cab_cloth_')+(showOpen?'open':'closed')]+')';
+  txt('detail_curtain_state', st); colr('detail_curtain_state','#FFFFFF');
+}
+function applyClimatePage(){
+  for(let i=1;i<=4;i++){
+    const md=ST.ac[i-1].md;
+    const col=md===0?'#93A9C4':(md===2?'#FFA726':'#00B0FF');
+    colr('icon_climate_'+i, col);
+    setBg(el('climate_line_'+i), col);
+  }
+}
+const FAN_ICO=['\u{F1A3A}','\u{F1472}','\u{F1473}','\u{F1474}'];
+const FAN_TXT=['静音','低档','中档','高档'];
+const FAN_COL=['#93A9C4','#59D98B','#FFD54F','#FF7043'];
+function ensureBootPage(){
+  const pe=$('pg_boot_page'); if(!pe || $('boot_logo')) return;
+  const img=document.createElement('img');
+  img.id='boot_logo';
+  img.src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACwAAAAsCAYAAAAehFoBAAAJWElEQVR4nM2Za2xc1RGAZ+acu3v34Udsx968nLgRSSSkVI1oCIE0jWgJVUup2ohUTZEQIk2rVPypVLU/kKo+frW/EH+qglQpFU0jWkQVEgxILlEUAwI1PFKqtoADNPZu7NjeeHfv65yp5u4u2MluvGsnqCMd+e65szPfzp1zzsw1wPWSkREtf/pfmDmQ+5v3ioz+4UvfnX/v/0dGOAYaePHy4VWnI151KqiO0xHL3Hyd5Qot28JvX3NgD0a5F2Z+QJnsY+xXLAcVEw+/YmVO7olOrLtMwWV9W6K2B6P+F4sPqVTmd+xXDBhDgFi1y8yglMVkSplK6WDhS52P17/z6Ue4FtmB4dkHlJu+GlYEEWVO7omO6C430kuLsDg8dEsoi0qls0c49C1EBoGosT1rGbRidJJkynP3F/b2/KFu48YD1xwNDM98m1KpJzkKGaKoOewCaM2oHbSVynfye7uPLgW6PeBa/uWGJ/dhKvsnjiIAEyHgIrB1YcugBFoDV+b2T+zte6rdnKZ2c7b/5KV7IZU9ysYAyGgAi8AsA666QZLTEH83lT0a22ozp1uLTC0KA89d+hqm0n8BYzSYiAFxwQ8WSKUUBlw1m0AGYwyL4gJ7zBaURlAq4kr5m/m7e463GunFgWuGVj0/tZeT6b+itU6ct0gLYOVDQBrm/LC8KomezI377GaTTjphI7BX2mVrJZ+ZKES//PXxu3qHW4GmlvbZE9N3cjLzNFpONIZl9lHDgAPjx7alxt7a1QEyjm1Ljcmc3BOdhaEiEluxzWTmafERwy5yIuKiC+z5S7vBTT+LljPx9nUFrKSBVQ5qGxbeuCNrexOUm39/KrATnz1dooh0P5mwQXpYK9sdE5bAK3914q6el64V6cYRrn1h5fDU7ZBMHW8GGxtAxGIQ2YNrncneBA0EFiSS8QgssMwdXKsnRUd0rw4ZkdgWH+Ir9nmNSFPzNJjcodzMswiY5aAxbM2h7LHRF3p1zjKgqs3KULL9MuDuXj0A1kSxbmMbJD7El/gU382gqXEazNxCmewJBOjiwLNATWCrKSFQNBlAUeI3P1E5Pp0BLvp8WXREt6mQQHtWfIpvYWgETVfC9p0ofA6S7klEXMGBb5pGtibWWnaTCf34B36AAGVNgLK8ZGipLADKj38Y+G4yqUX3WrZqkTbiWxhiliugqzDMqpoGE1t1puM5JOqLixmsP+FrAANiFi2MFmHDr9/z8wagVE9iA1CSudEiDImO6C5mT3yKb2EQFmGKoYUxBj52TAGiGXhm/GZKdw0jqX72yhLZRWHrYqyB7gQlfvxOJXeyEJXk7JNxshCVZE7uiU7LgqSEQViESdiEUVg13HefHXipMoQMw6h0jr1SW7A1D8DWQEqhW4r44zOiFHFG5uRe23VWHdrN5KCre3jgpcqu/O7UGMEIKwj8I5Ry13ClFLUP+wm0BbAU/6kKIViZawYbH+UI8WhSeyhhEjbw/SPCqgfM7D5Kddxui0UDRJ9as6gQwUeN5aiaKmmtIckGpPJYIERa2CjdcfuAN7tPI+P34rJvue1Sq8LSNSmYCa3dmDaFnX2qJNNnZk3m3TL3dztEJq4C8cqcY2HVgLCdAx8XtDY3UJQimIk4eGCN889Hb3ZXE8B6mbcAMw+f897+/YVoS7eWRTov0oiy3Qn2dgLADHyyTm6oEDDPWYLbOuHiYze7QwTQFzFoGXItc7d1QEF0riqWYkbMLL/NbweYCL0gjA6tS8jC7gitZY0AMsJqDdLx0GDC8cLQiG5DG606a9pFtCEMcvqh7U5gQq4ljvNBLDOsdskhBOkOYEnA1S6CwJCDMuR6SeDMQKSgYtiEDDOCUzMSH4yyVxAi/H3WzFgGB5uk6TWB5aEE5OC0b8pZNBdlyLXMtdh2VoWlYVYwUYmCX252p76y0hmMLLDUGvXKLkGAvoX8o2NBqtNNkpFwN5Cm+64AlSzyeteMP7o1FW3vVh0y/+qMmXz4HV+f93BVhqRhWAwWWGD/WzHBI59xCj/dmMwZZq2rv7hirJ1VRHDussHvn/OiKUur0xCybbJrNQSWRx6ixpXaTo/cmqYehwbr93b30oqRW9XEradLM7OgVmiOru4i6nYQ2CFQec+GPxly8o9scnOBBZUghIqB8TtfLZXHfYGw9lII6yySmyYr5WpTaZgSCinuIg6vdyo9DuX8eV2EXMvcDzckyqIjus2MI7Ce8yH80Xqd/3kMy07t0U/sGp2be6tMGz1yNhYxeVNSk5uWim6RJ9YwwowovyTc1kkZC1AvRmMwXX0dAts6KauAQ0ZMNluDlyPwHtzgFH+x2V0TWNAS2dBCfvfoXPFfvtrUjRFHQQiyxzEitrKSqWkXYVnlfZ5FgAWG4u0IAd73eDKw4KgmXYSsmXv6NTyxNZ0zDHFkI4DCnldKM//w1KYugZW9S0DbOGUbAlvL7CYc/cSHgUEAT1ZzxABm3j70xV6dWOfSB3PogGoQYtmUehPUwwCuwvjzxTtH56bfKOHmLjQsLwtahVwcOD4DLZwpwrrfvOdPA0BRI1iFYAVeKqpBl9ad2ZnBDAfnPZXERtAGQHo0icDUl18pTb1eos0rlMBK0i1Nmm5r0n5lNTk/+0/Y99RENH5Pv54uGuCtWYIDa5xB31jMJWn9mR2ZsR0vl8/7KrleQeVjaKmtEvFSgKm7X6sUXi7Cll5tIWipT1oCsAhbC90OOv/2aPBX7/pxPxoZLluAC/evcVZ7xsLaFG04syP9/h2jpY8i0mvrOa0IBG76W6+XCqdmYUufZgxNsw2wdVn0aJYyz+WQexyEHmV5pavTB9+u9PzxQjDuKgLPWB5M0dCpHemQIjM2Z6uNqwLA44UwOl6IbupPQAx7PSruloofeYriL2JEa0LuTTrpB9/0u/88HlyoQ29Iq6FTO9NmQwqL9byILKRTGjCuba9Ttd12SxQ/VBNyj+tk7n/Tl35s/Bu5xOrAAH++W28UFTn7NMqOBYu9iWjbffVVR7wxtF6BCbTUXN1JlT1w1ut8Nh9ckApXatrrF8v5ErPJg0YCa49SZ4d0HnFIWh0sR7I10JVKZPef9bpO5MO8E7/1uep3Yzt2Gw7pkYSR+UkdhJ2HnMulCHXiXg79tv4dJXs/cchZh5z9Z8s4vD3z0c4Veq2UjoIpP4kZKmytqva5SxN0kqG5XHomDILD/wPEiiNGV68UPwAAAABJRU5ErkJggg==';
+  pe.appendChild(img);
+  const sp=document.createElement('div');
+  sp.id='boot_spinner';
+  sp.innerHTML='<svg width="32" height="32" viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" fill="none" stroke="#1E4B6B" stroke-width="4"/><path d="M 16 3 A 13 13 0 0 1 29 16" fill="none" stroke="#41BDF5" stroke-width="4" stroke-linecap="round"/></svg>';
+  pe.appendChild(sp);
+  pe.style.cursor='pointer';
+  pe.addEventListener('click',()=>showPage('home_page'));
+}
+function ensureAcArc(){
+  const pe=$('pg_climate_detail_page'); if(!pe || $('ac_arc')) return;
+  const d=document.createElement('div'); d.id='ac_arc';
+  d.style.cssText='position:absolute;left:2px;top:66px;width:316px;height:214px;pointer-events:none;';
+  d.innerHTML='<svg width="316" height="214" viewBox="0 0 316 214">' +
+    '<path id="ac_arc_bg" d="" fill="none" stroke="#223B54" stroke-width="8" stroke-linecap="round"/>' +
+    '<path id="ac_arc_fg" d="" fill="none" stroke="#00B0FF" stroke-width="8" stroke-linecap="round"/>' +
+    '<path id="ac_arc_hit" d="" fill="none" stroke="transparent" stroke-width="28" style="pointer-events:stroke;cursor:pointer"/>' +
+    '<circle id="ac_arc_knob" cx="158" cy="20" r="8" fill="#FFFFFF" stroke="#00B0FF" stroke-width="3" style="pointer-events:auto;cursor:grab"/>' +
+    '</svg>';
+  pe.appendChild(d);
+}
+function arcPath(cx,cy,r,a0,a1){
+  const rad=x=>x*Math.PI/180;
+  const x0=cx+r*Math.cos(rad(a0)), y0=cy+r*Math.sin(rad(a0));
+  const x1=cx+r*Math.cos(rad(a1)), y1=cy+r*Math.sin(rad(a1));
+  return 'M '+x0.toFixed(1)+' '+y0.toFixed(1)+' A '+r+' '+r+' 0 '+((a1-a0)>180?1:0)+' 1 '+x1.toFixed(1)+' '+y1.toFixed(1);
+}
+function applyAcControl(){
+  const a=ST.ac[ST.acTarget], col=a.md===0?'#93A9C4':(a.md===2?'#FFA726':'#00B0FF');
+  // 左列房间胶囊
+  for(let i=0;i<4;i++){
+    const b=el('ac_room_'+(i+1)); if(!b) continue;
+    const act=i===ST.acTarget, ac=ST.ac[i];
+    const cc=ac.md===0?'#93A9C4':(ac.md===2?'#FFA726':'#00B0FF');
+    setBg(b, act?selBg():cardBg());
+    setBd(b, act?cc:cardEdge());
+    colr('ac_room_icon_'+(i+1), act?cc:'#93A9C4');
+    colr('ac_room_name_'+(i+1), act?cc:'#FFFFFF');
+  }
+  // 中间温度圆环
+  const bg=$('ac_arc_bg'), fg=$('ac_arc_fg');
+  if(bg && fg){
+    const arcBg=arcPath(158,104,84,135,405);
+    bg.setAttribute('d', arcBg);
+    const frac=Math.max(0.03, Math.min(1, (a.temp-16)/14));
+    const a1=135+270*frac;
+    fg.setAttribute('d', arcPath(158,104,84,135,a1));
+    fg.setAttribute('stroke', col);
+    const hit=$('ac_arc_hit'); if(hit) hit.setAttribute('d', arcBg);
+    const kn=$('ac_arc_knob');
+    if(kn){
+      const rad=a1*Math.PI/180;
+      kn.setAttribute('cx', (158+84*Math.cos(rad)).toFixed(1));
+      kn.setAttribute('cy', (104+84*Math.sin(rad)).toFixed(1));
+      kn.setAttribute('stroke', col);
+    }
+  }
+  colr('detail_ac_title_icon', col);
+  // 右侧四键高亮
+  const mdSel=[['cool',a.md===1,'#00B0FF',selBg()],['heat',a.md===2,'#FFA726',selBg()],['off',a.md===0,'#FF7A7A',selBg()]];
+  mdSel.forEach(([m,act,c,bg])=>{
+    const btn=el('climate_mode_'+m+'_btn'); if(!btn) return;
+    setBg(btn, act?bg:cardBg());
+    setBd(btn, act?c:cardEdge());
+  });
+  setBg(el('climate_fan_btn'), a.fan?selBg():cardBg());
+  setBd(el('climate_fan_btn'), a.fan?'#59D98B':cardEdge());
+  ['climate_mode_cool_txt','climate_mode_heat_txt','climate_mode_off_txt','detail_ac_fan_txt'].forEach(t=>colr(t,'#FFFFFF'));
+}
+function applyMusicZones(){
+  const mOn=(ST.mediaZone===0), aOn=(ST.mediaZone===1);
+  ['_m','_a'].forEach(sfx=>{
+    [['zone_music_btn'+sfx,mOn,'zone_music_name'+sfx],['zone_audio_btn'+sfx,aOn,'zone_audio_name'+sfx]].forEach(([id,act,nid])=>{
+      const b=el(id); if(!b) return;
+      b.style.opacity = act ? '1' : '0.62';
+      colr(nid, act ? '#FFFFFF' : '#93A9C4');
+    });
+  });
+}
+function applyClimateDetail(){
+  applyAcControl(); applyMusicZones();
+  // 顶部房间胶囊关联四台空调实体运行状态 + 当前选中高亮
+  for(let i=0;i<4;i++){
+    const md=ST.ac[i].md, sel=(i===ST.acTarget);
+    const col=md===0?'#93A9C4':(md===2?'#FFA726':'#00B0FF');
+    const bg=sel?selBg():cardBg();
+    setBg(el('ac_room_'+(i+1)),bg);
+    setBd(el('ac_room_'+(i+1)),(sel||md!==0)?col:cardEdge());
+    colr('ac_room_icon_'+(i+1),col);
+    colr('ac_room_name_'+(i+1),sel?'#FFFFFF':(md===0?'#FFFFFF':col));
+  }
+  const a=ST.ac[ST.acTarget];
+  txt('detail_ac_title_name', AC_NAMES[ST.acTarget]);
+  const acState = a.md===0 ? ['关闭','#93A9C4'] : (a.md===2 ? ['制热','#FFA726'] : ['制冷','#00B0FF']);
+  txt('detail_ac_state', acState[0]); colr('detail_ac_state', acState[1]);
+  txt('detail_climate_temp_num', String(a.temp));
+  txt('detail_climate_roomtemp', a.rt.toFixed(0)+'℃');
+  txt('detail_climate_humidity', a.hum+'%');
+  txt('climate_beep_icon', a.beep?'\u{F057E}':'\u{F075F}');
+  colr('climate_beep_icon', a.beep?'#FFA726':'#93A9C4');
+  setBg(el('climate_beep_btn'), a.beep?selBg():cardBg());
+  setBd(el('climate_beep_btn'), a.beep?'#FFA726':cardEdge());
+  colr('climate_beep_txt', a.beep?'#FFA726':'#FFFFFF');
+  txt('climate_disp_icon', a.disp?'\u{F032C}':'\u{F032E}');
+  colr('climate_disp_icon', a.disp?'#FFA726':'#93A9C4');
+  setBg(el('climate_disp_btn'), a.disp?selBg():cardBg());
+  setBd(el('climate_disp_btn'), a.disp?'#FFA726':cardEdge());
+  colr('climate_disp_txt', a.disp?'#FFA726':'#FFFFFF');
+  const s=Math.max(0, Math.min(3, a.fan));
+  txt('detail_ac_fan_icon', FAN_ICO[s]); colr('detail_ac_fan_icon', s===0?'#4FC3F7':FAN_COL[s]);
+  txt('detail_ac_fan_txt', FAN_TXT[s]); colr('detail_ac_fan_txt', '#FFFFFF');
+}
+const TRACKS_MUSIC=['客厅电视','晴天 - 周杰伦','夜曲 - 周杰伦','加州旅馆 - Eagles'];
+const TRACKS_AUDIO=['HiFi','渡口 - 蔡琴','月光奏鸣曲','蓝调咖啡馆'];
+function setVBar(sfx, which, vol){
+  const fid=(which==='audio'?'vr_bar_fill':'vl_bar_fill')+sfx;
+  const vid=(which==='audio'?'vr_bar_val':'vl_bar_val')+sfx;
+  const f=el(fid);
+  if(f){ const H=188, h=Math.round(H*vol/100); f.style.height=h+'px'; f.style.top=(H-h)+'px'; f._n.h=h; }
+  txt(vid, String(vol));
+}
+function applyBars(){
+  ['_m','_a'].forEach(sfx=>{ setVBar(sfx,'music',ST.music.vol); setVBar(sfx,'audio',ST.audio.vol); });
+}
+function applyMusic(){
+  applyBars();
+  txt('media_title_label', ST.music.title);
+  txt('media_state_label', ST.music.playing?'播放中':'已暂停');
+  txt('music_volume_label', ST.music.vol+'%');
+  const bar=el('music_vol_bar');
+  if(bar){ const w=Math.round(293*ST.music.vol/100); bar.style.width=w+'px'; bar._n.w=w; }
+}
+function applyAudio(){
+  applyBars();
+  const a=ST.audio;
+  txt('audio_title_label', a.title);
+  txt('audio_state_label', a.power ? (a.playing?'播放中':'已暂停') : '关机');
+  txt('audio_volume_label', a.vol+'%');
+  const bar=el('audio_vol_bar');
+  if(bar){ const w=Math.round(293*a.vol/100); bar.style.width=w+'px'; bar._n.w=w; }
+  const pc=a.power?'#FF7EB3':'#93A9C4';
+  colr('audio_power_icon', pc);
+  setBd(el('audio_power_btn'), pc);
+}
+function dimHex(hex, f){
+  const h=hex.replace('#',''), n=parseInt(h,16);
+  const r=Math.round(((n>>16)&255)*f), g=Math.round(((n>>8)&255)*f), b=Math.round((n&255)*f);
+  return '#'+[r,g,b].map(x=>Math.max(0,Math.min(255,x)).toString(16).padStart(2,'0')).join('');
+}
+// 沉浸式音乐播放页：整体照搬 HCP applyMusicPlayer 联动逻辑
+function applyMusicPlayer(){
+  const z=ST.mediaZone||0, m=ST.media[z];
+  const HI=['#59D98B','#FF7EB3'][z], LO='#93A9C4', GREY='#93A9C4', LIGHT='#FFFFFF';
+  const ZONEC=['#59D98B','#FF7EB3'];
+  const tp=SET_THEMES[ST.set.theme]||SET_THEMES[0];
+  [0,1].forEach(i=>{
+    const on=(i===z), box=el('v2mp_zone'+(i+1));
+    if(box){ box.style.background=tp.unsel; setBd(box,tp.edge); }
+    colr('v2mp_zone'+(i+1)+'_icon', on?ZONEC[i]:'#93A9C4');
+    colr('v2mp_zone'+(i+1)+'_lbl', on?ZONEC[i]:'#93A9C4');
+  });
+  colr('v2mp_src_icon', ZONEC[z]);
+  [['vl',0],['vr',1]].forEach(([pfx,i])=>{
+    const v=ST.media[i].vol, on=(i===z), h=Math.round(150*v/100), top=330-h;
+    const fill=el('v2mp_'+pfx+'_fill'), kn=el('v2mp_'+pfx+'_kn');
+    if(fill){ fill.style.height=h+'px'; fill.style.top=top+'px'; fill.style.backgroundColor=on?HI:LO; }
+    if(kn) kn.style.top=(top-16)+'px';
+    txt('v2mp_'+pfx+'_val', String(v));
+    colr('v2mp_'+pfx+'_val', on?LIGHT:GREY);
+    const mut=!!ST.media[i].mute;
+    txt('v2mp_'+pfx+'_icon', mut?'\u{F075F}':'\u{F057E}');
+    colr('v2mp_'+pfx+'_icon', mut?'#FF5252':'#FFFFFF');
+  });
+  const playing=(m.state==='playing');
+  const ZC=[['#2C6B48','#3F9263','#59D98B'],['#8E3B63','#C25A8C','#FF7EB3']][z];
+  [['v2mp_cover',0],['v2mp_cover2',1],['v2mp_cover3',2]].forEach(([id,j])=>{
+    const c=el(id); if(c) c.style.backgroundColor=dimHex(ZC[j], playing?1:0.62);
+  });
+  txt('v2mp_cover_icon', z===0?'\u{F075A}':'\u{F04C3}');
+  const ci=el('v2mp_cover_icon'); if(ci) ci.classList.toggle('spin', playing);
+  txt('v2mp_song', m.title||'未在播放');
+  txt('v2mp_play_icon', playing?'\u{F03E4}':'\u{F040A}');
+  txt('v2mp_repeat_icon', m.repeat==='one'?'\u{F0458}':'\u{F0456}');
+  colr('v2mp_repeat_icon', m.repeat!=='off'?ZONEC[z]:GREY);
+  txt('v2mp_shuffle_icon', m.shuffle?'\u{F049D}':'\u{F049E}');
+  colr('v2mp_shuffle_icon', m.shuffle?ZONEC[z]:GREY);
+  colr('v2mp_power_icon', ST.media[1].power?ZONEC[z]:GREY);
+  const fg=el('v2mp_prog_fg');
+  if(fg){ fg.style.width=Math.round(448*(m.pos||0)/100)+'px'; fg.style.backgroundColor=HI; }
+}
+function applyOverview(){
+  const u=ST.notifies.filter(x=>x.unread).length;
+  txt('overview_notify_label', u>0 ? ('通知 '+u) : '通知');
+  colr('overview_notify_label', u>0 ? '#FFA726' : '#FFFFFF');
+  txt('settings_notify_label', u>0 ? ('未读 '+u+' 条 · 点击进入') : '暂无未读 · 全部保留');
+  colr('settings_notify_label', u>0 ? '#FFD54F' : '#93A9C4');
+}
+function applyNotify(){
+  const n=ST.notifies, c=n.length;
+  if(c===0){
+    txt('notify_title_label','暂无消息'); txt('notify_time_label',''); txt('notify_body_label','');
+    txt('notify_count_label','0 / 0  未读 0');
+    return;
+  }
+  if(ST.notifyView>=c) ST.notifyView=c-1;
+  if(ST.notifyView<0) ST.notifyView=0;
+  const it=n[ST.notifyView];
+  txt('notify_title_label', it.title);
+  txt('notify_time_label', it.ts||'');
+  txt('notify_body_label', it.body||'');
+  const unread=n.filter(x=>x.unread).length;
+  txt('notify_count_label', (ST.notifyView+1)+' / '+c+'  未读 '+unread);
+}
+function applyDashboard(){
+  const lightsOn=ST.lights.filter(v=>v).length;
+  const coverOpen=ST.coverOpen.filter(v=>v).length;
+  const acRun=ST.ac.filter(a=>a.md!==0).length;
+  const st=ST.stock;
+  const scol=st.pct>0?'#FF5252':(st.pct<0?'#59D98B':'#FFFFFF');
+  txt('home_weather_label', weatherStr());
+  // 上证指数为纯文本标签（非 recolor），颜色由标签 text_color 控制：涨红跌绿
+  // 标签宽 78px（lm CLIP），示例只放点位避免被裁切；图标/前缀/数值同色
+  txt('home_stock_label', st.val.toFixed(1));
+  colr('home_stock_label', scol);
+  colr('home_stock_icon', scol);
+  colr('home_stock_prefix', scol);
+  txt('home_server_label', '在家: #59D98B 3#');
+  txt('home_gateway_label', '客人: #59D98B 2#');
+  txt('home_ap_label', '手机: #59D98B 4#');
+  txt('home_monitor_label', '语音: #59D98B 在线#');
+  txt('home_mode_label', '#FFFFFF 居家模式# #59D98B 音量 35%#');
+  txt('home_parking_label', '车位状态: #59D98B 已停入#');
+  txt('home_xuanyi_dist_label', '0.32km');
+  txt('home_byd_dist_label', '1.86km');
+  txt('home_light_label', '电灯: #59D98B '+lightsOn+'/'+ST.lights.length+'盏#');
+  txt('home_curtain_label', '窗帘: #59D98B '+coverOpen+'/6扇#');
+  txt('home_climate_label', '空调: #59D98B '+acRun+'/4台#');
+  txt('home_equipment_label', '电器: #59D98B 5/12台#');
+  txt('home_voltage_label', '电压: 231V');
+  txt('home_water_pressure_label', '水压: 0.32MPa');
+  txt('home_gas_label', '用气: 0.6m³');
+  txt('home_energy_today_label', '用电: 6.4kWh');
+  txt('home_dev_a_name', 'Nova13 #59D98B 在线#');
+  txt('home_dev_b_name', 'Nova12 #93A9C4 离线#');
+}
+function applyNetwork(){
+  txt('net_ip_label', '外网IP: 183.6.72.41');
+  txt('net_uptime_label', '已连接: 12天6小时');
+  txt('net_server_label', '主机: #59D98B 在线#');
+  txt('net_gateway_label', '网关: #59D98B 在线#');
+  txt('net_ap_label', '无线: #59D98B 在线#');
+  txt('net_router_label', '路由: #59D98B 在线#');
+  txt('net_asr_label', '语音: #59D98B 在线#');
+  txt('net_run_upload_label', '上传: 128.4 KB/s');
+  txt('net_run_download_label', '下载: 2140.6 KB/s');
+  txt('net_run_proxy_label', '代理在线: #59D98B 连通#');
+  txt('net_run_latency_label', 'GitHub: 186 ms');
+  txt('net_nas_cpu_label', 'CPU利用: #59D98B 12%#');
+  txt('net_nas_mem_label', '内存可用: #59D98B 62%#');
+  txt('net_nas_upload_label', '上传: 84.2 KB/s');
+  txt('net_nas_download_label', '下载: 356.8 KB/s');
+  txt('net_fan_front_label', '前扇: #59D98B 45%#');
+  txt('net_temp_front_label', '36℃');
+  txt('net_fan_back_label', '后扇: #FFD54F 72%#');
+  txt('net_temp_back_label', '38℃');
+  txt('net_fan_in_label', '进扇: #59D98B 38%#');
+  txt('net_temp_in_label', '27℃');
+  txt('net_fan_out_label', '出扇: #59D98B 42%#');
+  txt('net_temp_out_label', '24℃');
+}
+function applySystem(){
+  // 系统信息页「网络」模拟数据（与 1.0 系统页保持一致）
+  txt('sys_ssid', 'HomePortal');
+  txt('sys_ip', '192.168.1.125');
+  txt('sys_mac', 'A0:85:E3:2C:7B:14');
+  txt('sys_wifi', '-52 dBm');
+  txt('sys_uptime', '12天6小时');
+  txt('sys_uptime_top_label', '运行: 12天6小时');
+  txt('sys_ssid_label', 'SSID: HomePortal');
+  txt('sys_ip_label', 'IP: 192.168.1.125');
+  txt('sys_heap_label', '内存: 128K');
+  txt('sys_psram_label', '外存: 2048K');
+  txt('sys_loop_label', '循环: 12ms');
+  txt('sys_brightness_label', '亮度: 100%');
+  txt('sys_quality_label', 'SIGQ: #59D98B 92%#');
+  txt('sys_rssi_label', 'RSSI: #59D98B -52dB#' );
+  txt('sys_wait_label', 'MQTT: #59D98B 18ms#');
+  txt('sys_gw3_label', 'WiFi: #59D98B 35ms#');
+}
+/* ================= 待机 / 屏保画面（参照 HCP standby_refresh.yaml，三种样式） ================= */
+function envTexts(){
+  const d=new Date();
+  const wd=['周日','周一','周二','周三','周四','周五','周六'][d.getDay()];
+  const ds=`${d.getMonth()+1}月${d.getDate()}日 ${wd}`;
+  const ls='农历'+lunarText(d);
+  ['env_s0_date','env_s1_date','env_s2_date'].forEach(i=>txt(i,ds));
+  ['env_s0_lunar','env_s1_lunar','env_s2_lunar'].forEach(i=>txt(i,ls));
+  let hr=d.getHours(); if(!ST.set.h24) hr=(hr%12===0?12:hr%12);
+  const ck=pad2(hr)+':'+pad2(d.getMinutes());
+  txt('env_clock_label',ck); txt('env_s2_clock',ck);
+  const w=ST.weather, ts=Math.round(w.temp)+'℃', hs=w.hum+'%';
+  const ic=WX_ICON_V2[w.cn]||'\u{F0595}';
+  txt('env_s0_wxicon',ic); txt('env_s2_wxicon',ic);
+  const wicol=WX_COLOR_V2[w.cn]||'#93A9C4'; colr('env_s0_wxicon',wicol); colr('env_s2_wxicon',wicol);
+  txt('env_s0_wxtemp',ts); txt('env_s2_wxtemp',ts);
+  txt('env_s0_wxcond',w.cn+' · 湿度 '+hs); txt('env_s2_wxcond',w.cn+' · 湿度 '+hs);
+  txt('env_s1_wx',w.cn+' '+ts+' · 湿度 '+hs);
+  const vc=ST.voice==='聆听中'?'#4DD0E1':ST.voice==='执行中'?'#FFD54F':'#93A9C4';
+  txt('env_voice_label',ST.voice); colr('env_voice_label',vc); colr('env_voice_mic','#5FE3A1');
+  centerVoice();
+}
+function centerVoice(){
+  const vl=el('env_voice_label'), vm=el('env_voice_mic'), bar=el('env_s0_bar');
+  if(!vl||!vm) return;
+  const bw=(bar&&bar.offsetWidth)||260, tw=vl.offsetWidth||96, iw=vm.offsetWidth||20, gap=6;
+  const x0=Math.max(8, Math.round((bw-(iw+gap+tw))/2));
+  vl.style.left=(x0+iw+gap)+'px'; vm.style.left=x0+'px';
+}
+function applyStandby(){
+  const st=ST.set.standbyStyle;
+  const vis=(ids,on)=>{ (Array.isArray(ids)?ids:[ids]).forEach(i=>{ const e=el(i); if(e) e.style.display=on?'block':'none'; }); };
+  vis(['env_s0_date','env_s0_lunar','env_s0_wxicon','env_s0_wxtemp','env_s0_wxcond','env_s0_card','env_s0_bar','env_s0_tip'], st===0);
+  vis(['env_s1_wx','env_s1_date','env_s1_lunar','env_s1_tip'], st===1);
+  vis(['env_s2_date','env_s2_lunar','env_s2_tip','env_s2_bar'], st===2);
+  vis('env_clock_label', st!==2);
+  envTexts();
+  const dim=el('env_dim_obj');
+  if(dim) dim.style.background=hexA('#060911', st===0?0.40:st===1?0.50:0.12);
+  document.querySelectorAll('#spick button').forEach(b=>b.classList.toggle('sel', +b.dataset.i===st));
+  if(ST.page==='env_page'){
+    relayoutAll(); centerVoice();
+    const ck=el('env_clock_label');
+    // R86：CSS 行盒比固件低，写回 _n.y 上移（font-ready relayout 也不会被冲掉），给正下方图标行留间隙
+    if(ck && ck._n){ ck._n.align='CENTER'; ck._n.x=0; ck._n.y=(st===0?-29:-23); layoutPage(ck.parentElement); }
+    // R86：三状态图标行 —— 环境样式在时间正下方居中；时钟样式原在时间下方
+    // R88：背景图一度移到卡片上方；R89：误改背景图为时间正上方
+    // R90：样式1「时钟」→ 时间正上方居中（时钟盒顶 - 8 - 行高20）；样式2「背景图」→ 卡片内时钟右侧 x173、底对齐后 R91 上移 10px 再 R92 下移 5px（-25）
+    const row=el('env_status_row');
+    if(row && row._n){
+      let rx=202, ry=(st===0?162:168);
+      if(st===2){
+        rx=173;
+        const bar=el('env_s2_bar'), ck2=el('env_s2_clock');
+        if(bar && ck2 && ck2.offsetHeight) ry=(bar.offsetTop||0)+ck2.offsetTop+ck2.offsetHeight-25;
+        else ry=244;
+      } else if(st===1){
+        if(ck && ck.offsetHeight) ry=ck.offsetTop-8-20;
+        else ry=79;
+      }
+      row._n.align='TOP_LEFT'; row._n.x=rx; row._n.y=ry;
+      layoutPage(row.parentElement);
+    }
+  }
+  statusIconColors();
+}
+// 灯光/窗帘二级：房间亮灯数按三级 I1/I2 物理灯统计（过道灯仅在客厅），窗帘状态字固定白色
+const COVER_CARD_IDX=[0,1,2,3,4,5]; // R55：cover_state_N / icon_cover_N ↔ dev_cN（id1 餐厅 / id2 阳台左 / id3 主卧 / id4 次卧 / id5 书房 / id6 阳台右）；页面摆放见 curtain_page
+function applyRoomStatus(){
+  for(let r=0;r<6;r++){
+    const off=ROOMS.OFF[r], cnt=ROOMS.CNT[r];
+    let on=0;
+    for(let k=0;k<cnt;k++){ const g=off+k, i1=ROOMS.I1[g], i2=ROOMS.I2[g];
+      if((i1>=0&&ST.lights[i1])||(i2>=0&&ST.lights[i2])) on++; }
+    txt('light_state_'+(r+1), on>0?(on+' 盏灯亮'):'全部关闭');
+    colr('light_state_'+(r+1), on>0?'#FFA726':'#93A9C4');
+  }
+  for(let i=0;i<6;i++){
+    const open=!!ST.coverOpen[COVER_CARD_IDX[i]];
+    txt('cover_state_'+(i+1), open?'已打开':'已关闭');
+    colr('cover_state_'+(i+1), open?'#FFD54F':'#B39DFF');
+  }
+}
+function applyStates(){
+  applyScene(); applyLightPage(); applyLightDetail(); applyRoomStatus(); applyCurtainPage(); applyCurtainDetail();
+  applyClimatePage(); applyClimateDetail(); applyMusic(); applyAudio();
+  applyOverview(); applyNotify(); applyDashboard(); applyNetwork(); applySystem();
+  applyHome();
+}
+
+/* ================= 点击 / 事件分派 ================= */
+function markReadCurrent(){
+  const it=ST.notifies[ST.notifyView];
+  if(it && it.unread){ it.unread=false; }
+  applyOverview();
+  applyHome();
+}
+function curtainCmd(cmd){
+  ST.coverCmd=cmd;
+  if(ST.cmdTimer) clearTimeout(ST.cmdTimer);
+  const idx=ST.coverTarget;
+  if(cmd==='opening' || cmd==='closing'){
+    ST.cmdTimer=setTimeout(()=>{
+      ST.coverOpen[idx]=(cmd==='opening');
+      if(ST.coverTarget===idx) ST.coverCmd='';
+      applyStates();
+    }, 1400);
+  } else if(cmd==='stopped'){
+    ST.cmdTimer=setTimeout(()=>{
+      if(ST.coverTarget===idx && ST.coverCmd==='stopped') ST.coverCmd='';
+      applyCurtainDetail();
+    }, 1500);
+  }
+  applyCurtainDetail();
+}
+function setCoverByName(name){
+  let idx=COVER_NAMES.indexOf(name);
+  if(idx<0){
+    for(let i=0;i<COVER_NAMES.length;i++){ if(COVER_NAMES[i].indexOf(name)>=0){ idx=i; break; } }
+  }
+  if(idx<0) idx=0;
+  ST.coverTarget=idx;
+  ST.coverCmd='';
+  if(ST.cmdTimer){ clearTimeout(ST.cmdTimer); ST.cmdTimer=null; }
+}
+function notifyOp(op){
+  const n=ST.notifies;
+  if(op==='clear'){ ST.notifies=[]; ST.notifyView=0; toast('通知已清空'); }
+  else if(op==='older'){ if(ST.notifyView+1<n.length) ST.notifyView++; }
+  else if(op==='newer'){ if(ST.notifyView>0) ST.notifyView--; }
+  markReadCurrent();
+  applyNotify();
+  applyOverview();
+}
+function addNotify(){
+  const d=new Date();
+  ST.notifies.unshift({
+    title:'新通知 · 测试消息',
+    body:'这是模拟器推送的一条演示通知（本地生成，仅用于预览通知页排版与未读角标）。',
+    ts:pad2(d.getMonth()+1)+'-'+pad2(d.getDate())+' '+pad2(d.getHours())+':'+pad2(d.getMinutes()),
+    unread:true
+  });
+  ST.notifyView=0;
+  applyNotify(); applyOverview(); applyHome();
+  toast('已推送 1 条通知');
+}
+// R45：屏端「恢复出厂设置」二次确认弹层（与固件 hmp_fr_mask 视觉一致）
+function showFactoryConfirm(){
+  const scr=document.querySelector('.screen'); if(!scr) return;
+  let m=document.getElementById('fr_confirm');
+  if(!m){
+    m=document.createElement('div'); m.id='fr_confirm';
+    m.style.cssText='position:absolute;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;z-index:999';
+    m.addEventListener('click',ev=>{
+      const act=ev.target&&ev.target.dataset?ev.target.dataset.act:null;
+      if(act==='cancel'){ m.style.display='none'; }
+      else if(act==='ok'){ m.style.display='none'; toast('已重置全部界面偏好并重启（模拟器演示）'); }
+    });
+    scr.appendChild(m);
+  }
+  // R66：每次打开都按当前主题重建内容；文案按语义分两行并收窄行宽到 230，避免单行过宽或拆词
+  const ft=SET_THEMES[ST.set.theme]||SET_THEMES[0];
+  m.innerHTML='<div style="width:340px;height:156px;background:'+ft.card+';border:1px solid '+ft.edge+';border-radius:12px;position:relative;color:#fff">'
+    +'<div style="text-align:center;font-size:18px;font-weight:600;margin-top:14px">恢复出厂设置？</div>'
+    +'<div style="width:230px;margin:8px auto 0;font-size:12px;color:#93A9C4;text-align:center;line-height:1.5">将清空 WiFi 配网及全部界面设置<br>并重启，重启后进入首次接入引导页。</div>'
+    +'<div style="position:absolute;left:28px;bottom:16px;width:136px;height:32px;line-height:30px;text-align:center;border-radius:6px;background:'+ft.sel+';border:1px solid '+ft.accent+';cursor:pointer" data-act="cancel">取消</div>'
+    +'<div style="position:absolute;right:28px;bottom:16px;width:136px;height:32px;line-height:30px;text-align:center;border-radius:6px;background:#7A2C38;cursor:pointer" data-act="ok">重置</div>'
+    +'</div>';
+  m.style.display='flex';
+}
+function handleEv(a, ev){
+  switch(a.ev){
+    case 'vol': {
+      const o=(a.which==='audio') ? ST.audio : ST.music;
+      o.vol=Math.max(0, Math.min(100, o.vol+(a.delta||0)));
+      applyMusic(); applyAudio(); applyHome();
+      toast((a.which==='audio'?'书房音响':'客厅音乐')+' 音量 '+o.vol+'%');
+      break;
+    }
+    case 'vbar': {
+      // 竖向音量条：按点击位置 0~100 设置对应房间音量
+      const b=ev && ev.target && ev.target.closest ? ev.target.closest('.btn') : null;
+      if(b){
+        const r=b.getBoundingClientRect();
+        if(r.height>0){
+          const ratio=1-(ev.clientY-r.top)/r.height;
+          const o=(a.which==='audio') ? ST.audio : ST.music;
+          o.vol=Math.max(0, Math.min(100, Math.round(ratio*100)));
+          applyMusic(); applyAudio(); applyHome();
+          toast((a.which==='audio'?'书房音响':'客厅音乐')+' 音量 '+o.vol+'%');
+        }
+      }
+      break;
+    }
+    case 'temp': {
+      const ac=ST.ac[ST.acTarget];
+      ac.temp=Math.max(16, Math.min(30, ac.temp+(a.delta||0)));
+      applyClimateDetail();
+      toast('设定温度 '+ac.temp+'℃');
+      break;
+    }
+    case 'audio_power': {
+      ST.audio.power=!ST.audio.power;
+      ST.media[1].power=ST.audio.power;
+      applyAudio(); applyMusicPlayer();
+      toast('音响排插 '+(ST.audio.power?'通电':'断电'));
+      break;
+    }
+    case 'home_music_toggle': {
+      // R30：首页音乐格左图标 → 切 播放/暂停（客厅在播切客厅；客厅未播且书房在播切书房；否则切当前 Zone）
+      const p1=ST.media[0].state==='playing', p2=ST.media[1].state==='playing';
+      const z=(p2&&!p1)?1:(p1?0:(ST.mediaZone===1?1:0));
+      const m=ST.media[z];
+      m.state=(m.state==='playing')?'paused':'playing';
+      ST.mediaZone=z;
+      ST.music.playing=(ST.media[0].state==='playing')||(ST.media[1].state==='playing');
+      applyMusicPlayer(); applyHome();
+      toast((z?'书房音响':'客厅音乐')+' · '+(m.state==='playing'?'播放':'暂停'));
+      break;
+    }
+    case 'play_pause': {
+      const z=ST.mediaZone||0, m=ST.media[z];
+      m.state=(m.state==='playing')?'paused':'playing';
+      ST.music.playing = m.state==='playing';
+      applyMusicPlayer(); applyHome();
+      toast((z?'书房音响':'客厅音乐')+' · '+(m.state==='playing'?'播放':'暂停'));
+      break;
+    }
+    case 'previous': case 'next': {
+      const z=ST.mediaZone||0, m=ST.media[z];
+      const list=(z?TRACKS_AUDIO:TRACKS_MUSIC);
+      m.idx=((m.idx||0)+(a.ev==='next'?1:-1)+list.length)%list.length;
+      m.title=list[m.idx]; m.state='playing'; m.pos=0;
+      applyMusicPlayer(); applyHome();
+      toast((z?'书房音响':'客厅音乐')+' · '+m.title);
+      break;
+    }
+    case 'repeat_all': {
+      const m=ST.media[ST.mediaZone||0];
+      m.repeat = m.repeat==='all' ? 'off' : (m.repeat==='off' ? 'one' : 'all');
+      applyMusicPlayer();
+      toast('循环模式 · '+({all:'列表循环',one:'单曲循环',off:'关闭'}[m.repeat]));
+      break;
+    }
+    case 'shuffle_toggle': {
+      const m=ST.media[ST.mediaZone||0];
+      m.shuffle=!m.shuffle;
+      applyMusicPlayer();
+      toast('随机播放 · '+(m.shuffle?'开':'关'));
+      break;
+    }
+    case 'mute_toggle': {
+      const i=(a.slot===48)?1:0;
+      ST.media[i].mute=!ST.media[i].mute;
+      applyMusicPlayer();
+      toast((i?'书房':'客厅')+'音量 · '+(ST.media[i].mute?'静音':'取消静音'));
+      break;
+    }
+    case 'cell': {
+      const r=ST.room, g=ROOMS.OFF[r]+a.cell;
+      if(r===5 && a.cell===2){
+        ST.airer=(ST.airer+1)%3;
+        toast('晾衣架 '+['上升','下降','暂停'][ST.airer]);
+      } else {
+        const i1=ROOMS.I1[g], i2=ROOMS.I2[g];
+        const on=(i1>=0 && i1<ST.lights.length && ST.lights[i1]) || (i2>=0 && i2<ST.lights.length && ST.lights[i2]);
+        const nx=!on;
+        [i1,i2].forEach(i=>{ if(i>=0 && i<ST.lights.length) ST.lights[i]=nx; });
+        toast(ROOMS.N[g]+(nx?' 开':' 关'));
+      }
+      applyStates();
+      break;
+    }
+    case 'set': {
+      const svc=a.service||'', ent=a.entity||'';
+      if(svc==='button/press'){
+        const nm={'button.quick_home':'回家','button.quick_rest':'休息','button.quick_leave':'离家'}[ent]||ent;
+        if(ent==='button.quick_home'){ ST.scene.home=true; ST.scene.rest=false; ST.scene.away=false; }
+        else if(ent==='button.quick_rest'){ ST.scene.rest=true; ST.scene.home=false; ST.scene.away=false; }
+        else if(ent==='button.quick_leave'){ ST.scene.away=true; ST.scene.home=false; ST.scene.rest=false; }
+        applyScene();
+        toast('场景 · '+nm);
+      } else if(svc==='switch/toggle'){
+        if(ent==='switch.dian_shi_kai_guan'){ ST.scene.tv=!ST.scene.tv; toast('电视 '+(ST.scene.tv?'开':'关')); }
+        else if(ent==='switch.voice_auto'){ ST.scene.voice=!ST.scene.voice; toast('语音 '+(ST.scene.voice?'开':'关')); }
+        else if(ent==='switch.motion_auto'){ ST.scene.motion=!ST.scene.motion; toast('感应 '+(ST.scene.motion?'开':'关')); }
+        applyScene();
+      } else if(svc.indexOf('media_player/')===0){
+        const isAudio=(ent==='media_player.hifi_usb_audio');
+        const m=isAudio?ST.audio:ST.music;
+        if(isAudio && !m.power){ m.power=true; }
+        if(svc==='media_player/media_play_pause'){
+          m.playing=!m.playing;
+        } else if(svc==='media_player/media_previous_track' || svc==='media_player/media_next_track'){
+          const list=isAudio?TRACKS_AUDIO:TRACKS_MUSIC;
+          const d=(svc==='media_player/media_next_track')?1:-1;
+          m.idx=(m.idx+d+list.length)%list.length;
+          m.title=list[m.idx];
+          m.playing=true;
+        }
+        applyMusic(); applyAudio();
+        toast((isAudio?'书房音响':'客厅音乐')+' · '+m.title);
+      }
+      break;
+    }
+    case 'mode': {
+      ST.ac[ST.acTarget].md = (a.mode==='cool')?1:((a.mode==='heat')?2:0);
+      applyClimateDetail(); applyClimatePage();
+      toast('模式 · '+({cool:'制冷',heat:'制热',off:'关机'}[a.mode]||a.mode));
+      break;
+    }
+    case 'fan': {
+      const ac=ST.ac[ST.acTarget];
+      ac.fan=(ac.fan+1)%4;
+      applyClimateDetail();
+      toast('风速 · '+FAN_TXT[ac.fan]);
+      break;
+    }
+    case 'beep': {
+      const ac=ST.ac[ST.acTarget];
+      ac.beep=ac.beep?0:1;
+      applyClimateDetail();
+      toast('提示音 '+(ac.beep?'开':'关'));
+      break;
+    }
+    case 'disp': {
+      const ac=ST.ac[ST.acTarget];
+      ac.disp=ac.disp?0:1;
+      applyClimateDetail();
+      toast('屏显 '+(ac.disp?'开':'关'));
+      break;
+    }
+    case 'target': {
+      // 二/三级卡片点击时固件（1.0 基线）写 hmp_target_name：空调卡选机、窗帘卡选帘
+      const acIdx=AC_NAMES.indexOf(a.name);
+      if(acIdx>=0){
+        ST.acTarget=acIdx>=0?acIdx:0;
+        applyClimateDetail();
+      } else {
+        setCoverByName(a.name);
+        applyCurtainDetail();
+      }
+      break;
+    }
+    case 'curtain_cmd': {
+      curtainCmd(a.cmd);
+      toast('窗帘 '+(a.cmd==='opening'?'打开':(a.cmd==='closing'?'关闭':'暂停')));
+      break;
+    }
+    case 'notify': {
+      notifyOp(a.op);
+      break;
+    }
+    case 'settoggle': {
+      const pair=SET_TOGGLES[a.id];
+      if(pair){ const [field,label]=pair; ST.set[field]=!ST.set[field]; applySettings(); toast(label+'：'+(ST.set[field]?'开':'关')); }
+      else if(a.id==='standby_soff_btn'){ ST.set.autoScreenOff=!ST.set.autoScreenOff; applySettings(); toast('自动熄屏：'+(ST.set.autoScreenOff?'开':'关')); }
+      break;
+    }
+    case 'setopt': {
+      const S=ST.set, n=a.name, v=a.val;
+      if(n==='std_style'){ S.standbyStyle=v; toast('待机样式：'+['环境','时钟','背景图'][v]); }
+      else if(n==='std_time'){ S.sleepTimeout=[60,180,300][v]; toast('待机超时：'+['1分钟','3分钟','5分钟'][v]); }
+      else if(n==='std_wake'){
+        // 多选：三项各自独立开关，至少保留一项（与固件 page_settings 一致）
+        const keys=['wakeTouch','wakeVoice','wakeNotify'], names=['触摸','语音','通知'], k=keys[v];
+        S[k]=!S[k];
+        if(!S.wakeTouch && !S.wakeVoice && !S.wakeNotify){ S[k]=true; toast('唤醒方式至少保留一项'); }
+        else toast('唤醒 · '+names[v]+'：'+(S[k]?'开':'关'));
+      }
+      else if(n==='per_theme'){ S.theme=v; toast('主题：'+THEME_NAMES[v]); }
+      applySettings();
+      break;
+    }
+    case 'setslider': {
+      const S=ST.set;
+      if(a.id==='disp_brightness_slider'){ S.bright=a.val; toast('屏幕亮度 '+a.val+'%'); }
+      else if(a.id==='card_opa_slider'){ S.cardOpa=a.val; toast('卡片透明度 '+a.val+'%'); }
+      else if(a.id==='sound_vol_slider'){ S.alertVol=a.val; S.mute=(a.val===0); toast(S.mute?'静音':('系统音量 '+a.val+'%')); }
+      applySettings();
+      break;
+    }
+    case 'setwp': {
+      ST.set.wp=a.val; applySettings(); toast('壁纸：'+SET_WP[a.val]);
+      break;
+    }
+    case 'setmaint': {
+      toast(a.val+'（模拟器演示，不执行实际维护操作）');
+      break;
+    }
+    case 'factory_confirm': {
+      showFactoryConfirm();
+      break;
+    }
+    case 'script': {
+      toast('script.execute: '+a.id);
+      break;
+    }
+  }
+  applyHome();   // 首页 v2 的实时状态副标题跟随任意交互刷新（v1 无节点时自动跳过）
+}
+function onNodeClick(n, ev){
+  const bid=n.id||'';
+  if(bid==='v2mp_zone1'||bid==='v2mp_zone2'||bid==='v2mp_src_btn'){
+    ST.mediaZone=(bid==='v2mp_zone1')?0:1-ST.mediaZone;
+    applyMusicPlayer();
+    toast('播放区域 · '+(ST.mediaZone?'书房':'客厅'));
+    return;
+  }
+  if(/^v2mp_(vl_hot|vr_hot|prog_hot)$/.test(bid)) return;
+  if(!n.act) return;
+  let go=null;
+  n.act.forEach(a=>{
+    if(a.go){ go=a.go; }
+    else if(a.ev){
+      if(a.ev==='room'){ ST.room=a.room; go='light_detail_page'; }
+      else handleEv(a, ev);
+    }
+  });
+  if(go) showPage(go);
+}
+
+/* ================= 侧栏 ================= */
+function buildSide(){
+  const jump=$('jump');
+  MODEL.pages.filter(p=>!['music_menu_page','climate_page','audio_page','overview_page','dashboard_page','network_page','system_page'].includes(p.id)).forEach(p=>{
+    const b=document.createElement('button');
+    b.textContent=MODEL.titles[p.id]||p.id;
+    b.dataset.p=p.id;
+    b.addEventListener('click',()=>showPage(p.id));
+    jump.appendChild(b);
+  });
+  // 壁纸 / 主题 / 待机样式快捷区（参照 HCP 侧栏）
+  $('wpick').innerHTML=SET_WP.map((n,i)=>`<button data-i="${i}" onclick="setWp(${i})">${n}</button>`).join('');
+  $('tpick').innerHTML=THEME_NAMES.map((n,i)=>`<button data-i="${i}" onclick="setTheme(${i})">${n}</button>`).join('');
+  $('spick').innerHTML=['环境','时钟','背景图'].map((n,i)=>`<button data-i="${i}" onclick="setStandby(${i})">${n}</button>`).join('');
+  const demos=[
+    ['离线角标', ()=>{ ST.offline=!ST.offline; applyOffline(); toast('离线角标 '+(ST.offline?'显示（数据帧超时 15s）':'隐藏')); }],
+    ['推送一条通知', ()=>{ addNotify(); }],
+    ['场景 切换（四态）', ()=>{
+      // R81：居家模式四态循环 在家 → 离家 → 影音 → 休息（联动首页场景键图标/配色 + 场景页按键高亮）
+      const cur = ST.scene.away ? 'away' : (ST.scene.rest ? 'rest' : (!ST.scene.home ? 'media' : 'home'));
+      const order = ['home','away','media','rest'];
+      const nx = order[(order.indexOf(cur)+1)%order.length];
+      ST.scene = Object.assign({}, ST.scene, {home:nx==='home', away:nx==='away', rest:nx==='rest', media:nx==='media'});
+      applyScene(); applyHome();
+      toast('场景 · ' + ({home:'在家模式',away:'离家模式',media:'影音模式',rest:'休息模式'}[nx]));
+    }],
+    ['手机在线 循环（无→Nova13→Nova12→都在）', ()=>{
+      const order=['none','nova13','nova12','both'];
+      ST.phoneOnline=order[(order.indexOf(ST.phoneOnline)+1)%order.length];
+      statusIconColors();
+      toast('手机在线 · '+({none:'无在线手机',nova13:'Nova13 在线（橙）',nova12:'Nova12 在线（粉）',both:'都在线（绿）'}[ST.phoneOnline]));
+    }],
+    ['车位 循环（空闲→轩逸→比亚迪）', ()=>{
+      const order=['free','xuanyi','byd'];
+      ST.parkingState=order[(order.indexOf(ST.parkingState)+1)%order.length];
+      statusIconColors();
+      toast('车位 · '+({free:'空闲（绿）',xuanyi:'轩逸（橙）',byd:'比亚迪（粉）'}[ST.parkingState]));
+    }],
+    ['灯光 全开/全关', ()=>{
+      const anyOn=ST.lights.some(v=>v);
+      ST.lights.fill(!anyOn);
+      applyStates();
+      toast(anyOn?'全部灯光已关闭':'全部灯光已打开');
+    }],
+    ['音乐 播放/暂停', ()=>{ const m=ST.media[0]; m.state=m.state==='playing'?'paused':'playing'; ST.music.playing=m.state==='playing'; applyMusicPlayer(); applyHome(); toast('客厅音乐 '+(m.state==='playing'?'播放中':'已暂停')); }],
+    ['电池 4.00V / 3.25V', ()=>{ ST.battery=(ST.battery>=3.9)?3.25:4.00; applyBattery(); toast('电池 '+ST.battery.toFixed(2)+'V → '+batteryPct(ST.battery)+'%'); }],
+    ['窗帘 全开/全关', ()=>{
+      const anyOpen=ST.coverOpen.some(v=>v);
+      ST.coverOpen=ST.coverOpen.map(()=>!anyOpen);
+      ST.coverCmd='';
+      applyStates();
+      toast(anyOpen?'全部窗帘已关闭':'全部窗帘已打开');
+    }],
+    ['天气 循环切换', ()=>{ cycleWeather(); }]
+  ];
+  const box=$('demo');
+  demos.forEach(([label,fn])=>{
+    const b=document.createElement('button');
+    b.textContent=label;
+    b.addEventListener('click',fn);
+    box.appendChild(b);
+  });
+}
+function setWp(i){ ST.set.wp=i; applySettings(); toast('壁纸：'+SET_WP[i]); }
+function setTheme(i){ ST.set.theme=i; applySettings(); toast('主题：'+THEME_NAMES[i]); }
+function setStandby(i){ ST.set.standbyStyle=i; applySettings(); showPage('env_page'); toast('待机样式：'+['环境','时钟','背景图'][i]); }
+
+/* 音乐播放页竖音量条拖动 / 进度条 seek（照搬 HCP 交互） */
+function bindMediaDrag(){
+  const qAll=id=>document.querySelectorAll('[data-id="'+id+'"]');   // 客厅音乐 / 书房音响两页同名节点都绑
+  [['v2mp_vl_hot',0,'v2mp_vl_trk'],['v2mp_vr_hot',1,'v2mp_vr_trk']].forEach(([id,i,trkId])=>{
+    qAll(id).forEach(e=>{
+      const trk=e.parentElement.querySelector('[data-id="'+trkId+'"]'); if(!trk) return;
+      const set=(cy)=>{
+        const r=trk.getBoundingClientRect();
+        let v=Math.round((r.bottom-cy)/r.height*100); v=Math.max(0,Math.min(100,v));
+        ST.media[i].vol=v; ST.mediaZone=i; applyMusicPlayer();
+        toast((i?'书房':'客厅')+'音量 '+v+'%');
+      };
+      e.addEventListener('pointerdown',ev=>{ ev.preventDefault(); try{e.setPointerCapture(ev.pointerId);}catch(_){} set(ev.clientY); });
+      e.addEventListener('pointermove',ev=>{ if(ev.buttons) set(ev.clientY); });
+    });
+  });
+  qAll('v2mp_prog_hot').forEach(ph=>{
+    ph.addEventListener('pointerdown',ev=>{
+      ev.preventDefault();
+      const r=ph.getBoundingClientRect();
+      const pct=Math.max(0,Math.min(1,(ev.clientX-r.left)/r.width));
+      const z=ST.mediaZone||0; ST.media[z].pos=Math.round(pct*100);
+      applyMusicPlayer(); toast('播放进度 '+Math.round(pct*100)+'%');
+    });
+  });
+}
+
+/* ================= 初始化 ================= */
+buildAll();
+buildHome();
+ensureBootPage();
+ensureAcArc();
+bindAcArcDrag();
+bindMediaDrag();
+bindSettingSliders();
+applySettings();
+patchSystemVersion();
+buildSide();
+tick();
+syncRuntime();
+// 深链：index.html#light_detail_page 可直接打开指定页面；?page= 亦可
+function initialPage(){
+  const h=(location.hash||'').replace(/^#/,'');
+  if(h && MODEL.pages.some(p=>p.id===h)) return h;
+  const q=new URLSearchParams(location.search).get('page');
+  if(q && MODEL.pages.some(p=>p.id===q)) return q;
+  return 'home_page';
+}
+showPage(initialPage());
+window.addEventListener('hashchange',()=>{ const h=(location.hash||'').replace(/^#/,''); if(h) showPage(h); });
+setInterval(tick, 1000);
+if(document.fonts && document.fonts.ready){
+  document.fonts.ready.then(()=>{ relayoutAll(); applyBattery(); });
+}
+</script>
+</body>
+</html>
