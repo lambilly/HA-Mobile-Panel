@@ -77,6 +77,7 @@ lvgl:
         # R97：手机 y 5→6，与车位图标改为垂直中线对齐（不再底对齐）；
         #      铃铛保持 x=234 原位下移，与「时间+农历」组合垂直居中（初值 y78，home_status_refresh 首轮按实测组合盒中心校正）。
         #      顶栏图标视觉同大：手机用 mdi_icons_19（R96 放大，墨迹高18、底边与车位齐平）、车位用 mdi_icons_21（墨迹高≈16）、麦克风 mdi_icons 20（墨迹高16）
+        # R98：车位图标右移 310→321，手机(293)与车位间距 28px，与右侧 WIFI(432-pw)/电池(460-pw) 间距一致（同步 LB01）
         - label:
             id: home_notify_icon
             align: TOP_LEFT
@@ -97,7 +98,7 @@ lvgl:
         - label:
             id: home_parking_icon
             align: TOP_LEFT
-            x: 310
+            x: 321   # R98：手机 293 → 车位 321 间距 28px，与 WIFI/电池间距一致
             y: 4
             text: "\U000F03E3"
             text_font: mdi_icons_21

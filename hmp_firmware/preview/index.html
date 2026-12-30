@@ -331,7 +331,7 @@ const HOME_V2 = (() => {
     // R86：铃铛去数字仅颜色；位于顶部（与大时钟顶对齐、与上方「空」字同列），下方依次为手机在线 / 车位状态图标
     {t: 'label', id: 'home_notify_icon', text: '\u{F009F}', align: 'TOP_LEFT', x: 234, y: 78, font: 'mdi_icons', color: '#93A9C4'},
     {t: 'label', id: 'home_phone_icon', text: '\u{F011C}', align: 'TOP_LEFT', x: 293, y: 4, font: 'mdi_icons_19',   /* R97：与车位垂直中线对齐（预览 y4：墨迹 5..22 中心13.5 = 车位 6..21 中心13.5） */ color: '#93A9C4'},
-    {t: 'label', id: 'home_parking_icon', text: '\u{F03E3}', align: 'TOP_LEFT', x: 310, y: 4, font: 'mdi_icons_21', color: '#93A9C4'},
+    {t: 'label', id: 'home_parking_icon', text: '\u{F03E3}', align: 'TOP_LEFT', x: 321, y: 4, font: 'mdi_icons_21', color: '#93A9C4'  /* R98：手机 293 → 车位 321，间距 28px = WIFI/电池间距 */},
     {t: 'label', id: 'home_wifi_icon', text: '\u{F05A9}', align: 'TOP_RIGHT', x: -76, y: 4, font: 'mdi_icons', color: '#FFFFFF'},
     {t: 'label', id: 'home_voice_icon', text: '\u{F036C}', align: 'TOP_LEFT', x: 212, y: 4, font: 'mdi_icons', color: '#5FE3A1'},
     {t: 'label', id: 'home_voice_state', text: '空闲', align: 'TOP_LEFT', x: 236, y: 4, font: 'ui_font_medium', color: '#93A9C4'},
