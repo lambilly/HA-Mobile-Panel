@@ -10,7 +10,7 @@
 | 屏幕 | ST77922，QSPI 四线（无 DC 引脚），物理 320×480，软件旋转为 480×320 横屏 |
 | 触摸 | ST77922 内置 TDDI，I2C 地址 0x55（SCL=IO39 / SDA=IO38，400kHz） |
 | 背光 | PWM IO41（2kHz，LEDC） |
-| 音频 | ES8311 DAC（I2S，48kHz / 16bit 单声道） |
+| 音频 | ES8311 DAC（I2S，48kHz / 16bit 单声道）+ 板载功放；板顶 `SPEAKER` 2P 座为喇叭输出（红 + / 黑 − 双绞线接喇叭，喇叭位于 ASR-PRO 核心板下方） |
 | 语音 | **天问 ASR-PRO** 离线语音核心板（贴屏背面，经底板外接接口 P2 串口与主控通信） |
 | 电池 | 1S 锂电池，板载 IO8 ADC 采样（1/2 分压），约 30s 上报一次电压 |
 | 板载其它 | WS2812 指示灯 @ IO40（当前 HMP 2.0 固件未使用） |
@@ -23,6 +23,7 @@
 | 触摸 I2C | SCL=IO39，SDA=IO38；触摸 RST=IO48 |
 | 背光 | IO41（PWM 2kHz） |
 | 音频 I2S（ES8311） | MCLK=IO17，BCLK=IO18，LRCLK=IO21，DOUT=IO15；I2C 复用触摸总线 |
+| 喇叭输出 | 板顶左上角 `SPEAKER` 2P 座（红 + / 黑 − 双绞线 → 位于 ASR-PRO 核心板下方的喇叭） |
 | 语音串口（ASR-PRO） | RX=IO44 ← ASR-PRO TX，TX=IO43 → ASR-PRO RX，115200 8N1 |
 | 电池采样 | IO8（ADC1，12dB 衰减，1/2 分压） |
 | 日志口 | USB Serial/JTAG（logger `hardware_uart: USB_SERIAL_JTAG`，UART0 留给 ASR-PRO） |
@@ -51,6 +52,10 @@
 | pin4 IO44（RXD0） | TX | 模块 → 主控，识别结果按行输出 |
 
 **为什么是 P2 而不是 P3**：2026-12-03 之前 ASR-PRO 接在 P3 扩展 IO（IO45/IO46）。这两脚是 strapping pin，断电冷启动时 ASR-PRO 拉电平会让 ESP32-S3 采样错误 → **boot loop / 卡死**。迁到 P2 的 IO43/44（非 strapping）后彻底避开；logger 走 USB Serial/JTAG，UART0（IO43/44）完全空闲。
+
+**实物接线补充**（见 [`asrpro-assembly.jpg`](asrpro-assembly.jpg)）：
+- **喇叭**：装在 ASR-PRO 核心板下方，红黑双绞线接原主板顶部 `SPEAKER` 2P 座（红 + / 黑 −），并非接 ASR-PRO 的功放输出；播报与提示音都由主板 `ES8311 → 板载功放 → SPEAKER 2P → 喇叭` 出声
+- **MIC**：ASR-PRO 另有一对红黑线接其 MIC（麦克风），负责离线语音拾音
 
 **天问 Block 侧设置**
 - 串口输出：**115200 8N1**，每条词条输出以 `\r` 结尾
@@ -129,5 +134,6 @@ sensor:
 ## 5. 音频
 
 - ES8311 DAC，I2S 48kHz / 16bit 单声道，`media_player` 走 `speaker` 平台播报提示音（`hmp_ding.wav` / `hmp_notify.wav` / `hmp_alarm.wav`）
+- **喇叭输出**：开发板顶部左上角标 `SPEAKER` 的 2P 白座，经红（+）/ 黑（−）双绞线接位于 ASR-PRO 核心板下方的喇叭；音频链路为 `ES8311 DAC → 板载功放 → SPEAKER 2P → 喇叭`。本地提示音与 HA TTS 播报均走这一路，实物接线见 [`asrpro-assembly.jpg`](asrpro-assembly.jpg)
 - 音量设置项（默认 75%）直接写本机扬声器增益；「静音」时全部提示音静音
 - 语音反馈 `ding`、通知 `notify`、告警 `alarm` 三类提示音分离；远程播报入口为 MQTT `cmd/ack`

@@ -112,7 +112,7 @@
 | 屏幕 | ST77922，QSPI 四线（无 DC 引脚），物理 320×480，软件旋转为 480×320 横屏 |
 | 触摸 | ST77922 内置 TDDI，I2C 地址 0x55（SCL=IO39 / SDA=IO38，400kHz），触摸 RST=IO48 |
 | 背光 | PWM IO41（2kHz） |
-| 音频 | ES8311 DAC（I2S：MCLK IO17 / BCLK IO18 / LRCLK IO21 / DOUT IO15，48kHz/16bit 单声道） |
+| 音频 | ES8311 DAC（I2S：MCLK IO17 / BCLK IO18 / LRCLK IO21 / DOUT IO15，48kHz/16bit 单声道）+ 板载功放；板顶 `SPEAKER` 2P 座为喇叭输出（红 + / 黑 − 双绞线接位于 ASR-PRO 核心板下方的喇叭） |
 | 语音 | **天问 ASR-PRO** 离线语音核心板（贴屏背面，接底板外接接口 P2 串口：+5V / GND / IO43 TX / IO44 RX，115200 8N1，行尾 `\r`） |
 | 电池 | 1S 锂电池，IO8 ADC 采样（板载 1/2 分压，12dB 衰减，固件 ×2 还原），约 30s 上报 |
 | 屏幕引脚 | QSPI CLK=IO12，D0..D3=IO11/IO13/IO14/IO9，CS=IO10 |
@@ -126,6 +126,7 @@
 - 不用 P3 扩展 IO（IO45/46）的原因：这两脚是 strapping pin，ASR-PRO 拉电平会导致冷启动 boot loop；IO43/44 非 strapping，logger 走 USB Serial/JTAG，UART0 完全空闲
 - 天问 Block 串口输出设为 **115200**、指令以 `\r` 结尾；固件 `uart_read_line_sensor` 按行收指令 → `hmp_asr_dispatch`，全量上报 MQTT `state/asr`（QoS1 + retain），`idle` 静默、其余行响一声 ding
 - 本地指令：`LISTEN` / `listening`（唤醒点屏）、`PAGE_HOME` / `PAGE_SCENE` / `PAGE_LIGHT` / `PAGE_CURTAIN` / `PAGE_CLIMATE` / `PAGE_MUSIC` / `PAGE_NOTIFY`（切页）、`SCREEN_SLEEP`（熄屏）；其它文本由 HA / Node-RED 解析为设备控制；HA 侧可用 MQTT `cmd/asr` 远程注入同款指令
+- 喇叭装在 ASR-PRO 核心板下方，其红黑双绞线接原主板顶部 `SPEAKER` 2P 座（红 + / 黑 −）：链路 `ES8311 → 板载功放 → SPEAKER 2P → 喇叭`，本地提示音与 HA TTS 播报均走这一路；ASR-PRO 另有一对红黑线接其 MIC（麦克风）用于离线拾音
 
 ![天问 ASR-PRO 离线语音模块实物接线](docs/asrpro-assembly.jpg)
 
