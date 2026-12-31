@@ -19,9 +19,22 @@
 
 ## 项目简介
 
-**HA Mobile Panel（HMP）** 是针对 LCDWIKI **ES3C35P** 3.5 寸 ESP32-S3 触控屏（480×320，ST77922 QSPI + 内置 TDDI 触摸）开发的横屏全屋控制面板固件：ESPHome 2026.12 + LVGL 9 全部 UI 编译进固件，通过 MQTT 与 Home Assistant 双向联动。
+**HA Mobile Panel（HMP）** 是针对 LCDWIKI **ES3C35P** 3.5 寸 ESP32-S3 触控屏（480×320，ST77922 QSPI + 内置 TDDI 触摸）开发的**移动全屋控制面板**固件：ESPHome 2026.12 + LVGL 9 全部 UI 编译进固件，通过 MQTT 与 Home Assistant 双向联动，带锂电池供电与通知推屏。
 
-> **硬件资料来源**：HMP 与已归档的姊妹项目 **[HA Home Portal（HPH）](https://github.com/lambilly/HA-Home-Portal)** 使用同一块开发板 ES3C35P。硬件清单 / 引脚定义 / 板级参数 / **天问 ASR-PRO 语音模块** / **电池 ADC 采样** 整理在 [`docs/hardware.md`](docs/hardware.md)，本仓库对应 `ha_mobile_panel/board/board_hmp.yaml`；自 **v2.0.0** 起硬件与固件均由本项目独立维护，HPH（1.0）仓库已归档。
+> **硬件资料来源**：硬件清单 / 引脚定义 / 板级参数 / **天问 ASR-PRO 语音模块** / **电池 ADC 采样** 整理在 [`docs/hardware.md`](docs/hardware.md)，本仓库对应 `ha_mobile_panel/board/board_hmp.yaml`。
+
+### 与 HCP 的定位分工
+
+**HMP 与 [HA Control Panel（HCP）](https://github.com/lambilly/HA-Control-Panel) 是一对姊妹项目**，按安装形态与通信方式分工、各自独立维护，共同接入同一套 Home Assistant：
+
+| 维度 | **HMP（本项目）** | **[HCP](https://github.com/lambilly/HA-Control-Panel)** |
+|---|---|---|
+| 形态 | 移动面板（手持 / 可挪动摆放） | 固定 86 型墙面面板 |
+| 电池 | 有 1S 锂电池，带电量显示 | 无电池，墙面 24V 供电 |
+| 通信 | 可外网 MQTT | 仅内网 ESPHome Native API |
+| 通知 | 有通知推屏链路 | 无通知推屏 |
+
+手持移动与消息提醒用 HMP，墙面固定控制点用 HCP。
 
 ### 功能一览
 
@@ -111,7 +124,7 @@
 
 - 贴屏背面，接底板 **P2 串口**：`+5V → 核心板 5V（板载 LDO 降 3.3V）`、`GND → GND`、`IO43（TXD0）→ 核心板 RX`、`IO44（RXD0）← 核心板 TX`
 - 不用 P3 扩展 IO（IO45/46）的原因：这两脚是 strapping pin，ASR-PRO 拉电平会导致冷启动 boot loop；IO43/44 非 strapping，logger 走 USB Serial/JTAG，UART0 完全空闲
-- 天问 Block 串口输出设为 **115200**、指令以 `\r` 结尾（词表从 HSR 移植）；固件 `uart_read_line_sensor` 按行收指令 → `hmp_asr_dispatch`，全量上报 MQTT `state/asr`（QoS1 + retain），`idle` 静默、其余行响一声 ding
+- 天问 Block 串口输出设为 **115200**、指令以 `\r` 结尾；固件 `uart_read_line_sensor` 按行收指令 → `hmp_asr_dispatch`，全量上报 MQTT `state/asr`（QoS1 + retain），`idle` 静默、其余行响一声 ding
 - 本地指令：`LISTEN` / `listening`（唤醒点屏）、`PAGE_HOME` / `PAGE_SCENE` / `PAGE_LIGHT` / `PAGE_CURTAIN` / `PAGE_CLIMATE` / `PAGE_MUSIC` / `PAGE_NOTIFY`（切页）、`SCREEN_SLEEP`（熄屏）；其它文本由 HA / Node-RED 解析为设备控制；HA 侧可用 MQTT `cmd/asr` 远程注入同款指令
 
 ### 电池与电量
@@ -192,7 +205,7 @@ python hmp_firmware/tools/shoot_screenshots.py    # 用无头 Chrome 截各页�
 ## 版本与沿革
 
 - 固件基线 **v2.0.0**（`project.version` 见 `ha-mobile-panel.yaml`）
-- 1.0 版（HA Home Portal）已归档于 [lambilly/HA-Home-Portal](https://github.com/lambilly/HA-Home-Portal)，硬件与后续开发全部转入本项目
+- 与固定 86 型面板 **[HA Control Panel（HCP）](https://github.com/lambilly/HA-Control-Panel)** 构成一对姊妹项目，定位分工见「与 HCP 的定位分工」
 
 ## 许可
 
