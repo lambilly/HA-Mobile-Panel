@@ -1321,7 +1321,7 @@ function statusIconColors(){
   const un = ST.notifies.filter(x => x.unread).length;
   const ncol = un > 0 ? '#FFD54F' : '#93A9C4';
   const PHONE_COLOR = {none:'#93A9C4', nova13:'#FFA726', nova12:'#FF7EB3', both:'#59D98B'};
-  const PARK_COLOR  = {free:'#93A9C4', xuanyi:'#FFA726', byd:'#FF7EB3'};  // R100：空闲改灰
+  const PARK_COLOR  = {free:'#93A9C4', xuanyi:'#FFA726', byd:'#FF7EB3'};  // R3：空闲改灰
   const pcol = PHONE_COLOR[ST.phoneOnline] || '#93A9C4';
   const ccol = PARK_COLOR[ST.parkingState] || '#93A9C4';
   ['home_notify_icon','env_bell_icon'].forEach(i=>colr(i,ncol));
