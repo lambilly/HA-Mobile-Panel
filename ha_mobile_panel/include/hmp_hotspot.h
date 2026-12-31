@@ -66,8 +66,8 @@ inline std::string mqtt_root() { return "esphome/ha-mobile-panel-" + mac6(); }
 
 inline std::string mqtt_topic(const std::string &suffix) { return mqtt_root() + "/" + suffix; }
 
-// 运行时把 ESPHome MQTT 的 topic_prefix / birth / will 切换到带本机 <mac6> 的根
-//   与 on_boot 及首次接入保存 MAC 后调用；LWT 因此也不会在两台之间互相覆盖
+// 运行时把 ESPHome MQTT 的 topic_prefix / birth / will / log_topic 切换到带本机 <mac6> 的根
+//   与 on_boot 及首次接入保存 MAC 后调用；LWT 与日志因此也不会在两台之间互相覆盖
 #ifdef USE_MQTT
 inline void apply_mqtt_prefix() {
   auto *cli = esphome::mqtt::global_mqtt_client;
@@ -87,6 +87,16 @@ inline void apply_mqtt_prefix() {
   will.qos = 0;
   will.retain = true;
   cli->set_last_will(std::move(will));
+  // R99：mqtt.log_topic.topic 只接受编译期固定字符串（非 templatable），
+  //   两台机子默认都会写到 esphome/ha-mobile-panel/state/logs 互相覆盖。
+  //   log_message_.topic 是完整主题（publish 不加 topic_prefix），这里随 root 同步切换。
+  //   qos/retain 沿用 log_topic 配置默认值（0 / true）。
+  esphome::mqtt::MQTTMessage log;
+  log.topic = mqtt_topic("state/logs");
+  log.payload = "";
+  log.qos = 0;
+  log.retain = true;
+  cli->set_log_message_template(std::move(log));
 }
 #else
 inline void apply_mqtt_prefix() {}

@@ -12,7 +12,7 @@
 #     cmd/   = HA → 屏   frame / notify / asr / ack（屏用 esphome/+/cmd/* 订阅并按 payload.mac 过滤）
 #     state/ = 屏 → HA   logs / heartbeat / reset_reason / set / asr
 #   UI：页面 YAML 见 ha_mobile_panel/ui_ha_mobile_panel/；资源见 ha_mobile_panel/assets/
-#   ★ 固件版本：v2.0.0-R98（20261230-R98）——每次改动 R 号递增并同步全部版本标识，见 project.version
+#   ★ 固件版本：v2.0.0-R99（20261231-R99）——每次改动 R 号递增并同步全部版本标识，见 project.version
 #   HA 侧配套包见 ha_mobile_panel/ha/，实体清单集中在 hmp_display_push.yaml 的 SLOT 表
 #   目录约定：本主配置位于 esphome 根目录，其余全部位于 ha_mobile_panel/ 下
 # ==========================================================
@@ -60,9 +60,9 @@ esphome:
   project:
     # ESPHome 2026.12：project.name 必须为「命名空间.项目名」格式
     name: "hmp.ha_mobile_panel"
-    version: "v2.0.0-R98"
+    version: "v2.0.0-R99"
   # 2026.12 起 esphome: 不再支持 device_description，改用 comment（HA 设备信息展示）
-  comment: "HMP v2.0.0-R98 · ES3C35P 480x320 · ST77922 TDDI · ES8311"
+  comment: "HMP v2.0.0-R99 · ES3C35P 480x320 · ST77922 TDDI · ES8311"
   includes:
     - ha_mobile_panel/include/hmp_theme.h
     - ha_mobile_panel/include/hmp_notify_store.h
@@ -326,6 +326,9 @@ mqtt:
               then:
                 - lambda: 'id(hmp_boot_loading) = false;'
                 - lvgl.page.show: home_page
+  # R99：此处为编译期默认占位；on_boot 调用 hmp::apply_mqtt_prefix() 时
+  #   运行时经 set_log_message_template() 切到 esphome/ha-mobile-panel-<mac6>/state/logs，
+  #   避免多台 HMP 的日志写到同一主题互相覆盖
   log_topic:
     topic: ${topic_state}/logs
     level: INFO

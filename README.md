@@ -177,6 +177,8 @@ flowchart LR
 | `cmd/asr` / `cmd/ack` | HA → 屏 | 语音指令 / 确认（`cmd/asr` 为 ASR 指令原文远程注入） |
 | `state/logs` · `state/heartbeat` · `state/reset_reason` · `state/set` · `state/asr` | 屏 → HA | 日志 / 心跳 / 复位原因 / 控制回传 / 语音状态 |
 
+`mqtt.log_topic` 编译期只能是固定字符串，固件在开机时通过 `set_log_message_template()` 运行时切到 `esphome/ha-mobile-panel-<mac6>/state/logs`，因此多台 HMP 的日志按 MAC 分离、不会互相覆盖（R99）。
+
 ## 重新生成模拟器与 README 截图
 
 ```bash
