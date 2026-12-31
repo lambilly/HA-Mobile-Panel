@@ -12,7 +12,7 @@
 #     cmd/   = HA → 屏   frame / notify / asr / ack（屏用 esphome/+/cmd/* 订阅并按 payload.mac 过滤）
 #     state/ = 屏 → HA   logs / heartbeat / reset_reason / set / asr
 #   UI：页面 YAML 见 ha_mobile_panel/ui_ha_mobile_panel/；资源见 ha_mobile_panel/assets/
-#   ★ 固件版本：v2.0.0-R99（20261231-R99）——每次改动 R 号递增并同步全部版本标识，见 project.version
+#   ★ 固件版本：v2.0.0-R100（20261231-R100）——每次改动 R 号递增并同步全部版本标识，见 project.version
 #   HA 侧配套包见 ha_mobile_panel/ha/，实体清单集中在 hmp_display_push.yaml 的 SLOT 表
 #   目录约定：本主配置位于 esphome 根目录，其余全部位于 ha_mobile_panel/ 下
 # ==========================================================
@@ -60,9 +60,9 @@ esphome:
   project:
     # ESPHome 2026.12：project.name 必须为「命名空间.项目名」格式
     name: "hmp.ha_mobile_panel"
-    version: "v2.0.0-R99"
+    version: "v2.0.0-R100"
   # 2026.12 起 esphome: 不再支持 device_description，改用 comment（HA 设备信息展示）
-  comment: "HMP v2.0.0-R99 · ES3C35P 480x320 · ST77922 TDDI · ES8311"
+  comment: "HMP v2.0.0-R100 · ES3C35P 480x320 · ST77922 TDDI · ES8311"
   includes:
     - ha_mobile_panel/include/hmp_theme.h
     - ha_mobile_panel/include/hmp_notify_store.h
@@ -544,7 +544,7 @@ mqtt:
 
   on_message:
     # ---------- 下行：通知（QoS1，不 retain）----------
-    # 载荷支持 JSON {title,message,ts}，也支持纯文本；入库走 8 槽环形缓冲
+    # 载荷支持 JSON {title,message,ts}，也支持纯文本；入库走 30 槽环形缓冲
     - topic: esphome/+/cmd/notify
       qos: 1
       then:

@@ -23,13 +23,22 @@
 
 > **硬件资料来源**：HMP 与已归档的姊妹项目 **[HA Home Portal（HPH）](https://github.com/lambilly/HA-Home-Portal)** 使用同一块开发板 ES3C35P。硬件清单 / 引脚定义 / 板级参数 / **天问 ASR-PRO 语音模块** / **电池 ADC 采样** 整理在 [`docs/hardware.md`](docs/hardware.md)，本仓库对应 `ha_mobile_panel/board/board_hmp.yaml`；自 **v2.0.0** 起硬件与固件均由本项目独立维护，HPH（1.0）仓库已归档。
 
+### 在线设备命名（2026-12-31 起）
+
+| 称呼 | MAC 后 6 位 | 硬件 / 固件 | MQTT 根 |
+| --- | --- | --- | --- |
+| **小绿** | `3ca15c` | ES3C35P · HMP 2.0.0 | `esphome/ha-mobile-panel-3ca15c` |
+| **小蓝** | `8d1824` | ES3C35P · HMP 2.0.0 | `esphome/ha-mobile-panel-8d1824` |
+
+同一套 2.0 UI 另有一台 **HMP-LB01**（不同硬件：HSR 屏 ST7796S SPI + FT6336U + MAX98357A），独立项目目录 [`D:/HA Mobile Panel LB01`](../HA%20Mobile%20Panel%20LB01)，MQTT 根 `esphome/ha-mobile-panel-lb01-<mac6>`；凡涉及 UI 的改动同步 LB01。
+
 ### 功能一览
 
 - **480×320 横屏 UI**：首页（64px 大时钟 + 农历 + 天气、场景宫格、顶栏三状态图标）+ 场景 / 灯光 / 窗帘 / 空调 / 音乐二级页 + 通知页 + 设置页（含 6 个设置子页）
 - **待机与熄屏两段式**：待机超时 `1 / 3 / 5 分钟` + 独立「自动熄屏」开关（关 = 只待机不熄屏）
 - **三种待机样式**：环境（毛玻璃卡片）/ 时钟（极简对称）/ 背景图（壁纸 + 底部毛玻璃卡片），壁纸可在设置里切换
-- **顶栏三状态图标**：通知铃铛（有未读=黄 / 无=灰）、手机在线（无在线灰 / Nova13 橙 / Nova12 粉 / 都在线绿）、车位状态（空闲绿 / 轩逸橙 / 比亚迪粉）；三图标在首页顶栏与待机界面同样显示
-- **通知推屏**：HA `persistent_notification.create` → 模板传感器 → Node-RED 清洗 → MQTT `cmd/notify` → 屏端 8 槽缓冲 → 通知页 / 铃铛变色
+- **顶栏三状态图标**：通知铃铛（有未读=黄 / 无=灰）、手机在线（无在线灰 / Nova13 橙 / Nova12 粉 / 都在线绿）、车位状态（R100 起空闲=灰 / 轩逸=橙 / 比亚迪=粉，其余灰）；三图标在首页顶栏与待机界面同样显示
+- **通知推屏**：HA `persistent_notification.create` → 模板传感器 → Node-RED 清洗 → MQTT `cmd/notify` → 屏端 30 槽缓冲 → 通知页 / 铃铛变色
 - **一份固件通刷**：`name_add_mac_suffix: true`，开机读取本机 MAC 后 6 位写入 NVS，热点名 / MQTT 主题 / 设备名全部运行时生成
 - **配网**：首次开机热点 `HMP Hotspot <mac6>`（密码 `hmp12345`）→ 浏览器 `192.168.4.1` 填 WiFi；同时支持蓝牙 Improv / USB 串口 Improv
 - **离线语音**：天问 ASR-PRO 核心板接底板 P2 串口（IO43/IO44，115200），识别结果按行进固件，本地处理唤醒 / 切页 / 熄屏，其余指令原样上报 HA；首页顶栏显示语音状态（空闲 / 聆听中 / 执行中）
@@ -156,13 +165,13 @@ flowchart LR
   B --> C["Node-RED events:state<br/>属性获取 → 拼装与清洗"]
   C --> D["按面板补 mac"]
   D --> E["MQTT<br/>esphome/ha-mobile-panel-{mac6}/cmd/notify"]
-  E --> F["ESPHome on_message<br/>mac 校验 → 8 槽通知缓冲"]
+  E --> F["ESPHome on_message<br/>mac 校验 → 30 槽通知缓冲"]
   F --> G["首页铃铛变色 + 通知页"]
 ```
 
 - **HA 侧**：`template.yaml` 里一个事件驱动的模板传感器 `sensor.zui_xin_tong_zhi`，监听所有 `persistent_notification.create` 调用，把标题、清洗过的正文、`notify_id` 放 attributes，state 用时间戳保证每次都能触发状态变化。示例见 [`ha_mobile_panel/ha/hmp_notify_latest_sensor.yaml`](ha_mobile_panel/ha/hmp_notify_latest_sensor.yaml)。
 - **Node-RED 侧**：`events:state` 触发 → 「属性获取」归一化换行并做 15 秒去抖 → 「拼装与清洗」把 HTML/Markdown/URL、`#`、box-drawing 分隔线清掉，`【】` 里的 emoji 按映射表换成带色 MDI 图标（未命中→★），正文其余 emoji 与字库外字符一律剔除，按 425px 硬折行、UTF-8 安全截断到 3400B → 每台面板一条分支补上 `"mac"` → QoS 1 推到 `esphome/ha-mobile-panel-<mac6>/cmd/notify`。
-- **固件侧**：订阅 `esphome/+/cmd/notify`，`mac` 与本机 MAC 后 6 位一致才入列；`ns_notify::push` 再做归一化 / 断条 / 425px 折行 / 标题+正文去重，进 8 槽环形缓冲；首页铃铛有未读变黄，通知页支持翻页、显示时间与未读计数，可选「通知唤醒」自动亮屏并跳到通知页。
+- **固件侧**：订阅 `esphome/+/cmd/notify`，`mac` 与本机 MAC 后 6 位一致才入列；`ns_notify::push` 再做归一化 / 断条 / 425px 折行 / 标题+正文去重，进 30 槽环形缓冲；首页铃铛有未读变黄，通知页支持翻页、显示时间与未读计数，可选「通知唤醒」自动亮屏并跳到通知页。
 
 完整流程、MQTT 载荷契约、字符集/图标规则、分段测试与排错表见 **[`docs/notification-pipeline.md`](docs/notification-pipeline.md)**。
 
