@@ -127,6 +127,8 @@
 - 天问 Block 串口输出设为 **115200**、指令以 `\r` 结尾；固件 `uart_read_line_sensor` 按行收指令 → `hmp_asr_dispatch`，全量上报 MQTT `state/asr`（QoS1 + retain），`idle` 静默、其余行响一声 ding
 - 本地指令：`LISTEN` / `listening`（唤醒点屏）、`PAGE_HOME` / `PAGE_SCENE` / `PAGE_LIGHT` / `PAGE_CURTAIN` / `PAGE_CLIMATE` / `PAGE_MUSIC` / `PAGE_NOTIFY`（切页）、`SCREEN_SLEEP`（熄屏）；其它文本由 HA / Node-RED 解析为设备控制；HA 侧可用 MQTT `cmd/asr` 远程注入同款指令
 
+![天问 ASR-PRO 离线语音模块实物接线](docs/asrpro-assembly.jpg)
+
 ### 电池与电量
 
 - IO8 ADC（12dB 衰减，`multiply: 2.0` 还原 1/2 分压），实体 `Battery Voltage`（`hmp_battery_v`），约 30s 上报
