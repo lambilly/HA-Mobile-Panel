@@ -17,7 +17,7 @@ namespace hmp {
 
 // 芯片硬件 MAC 后 6 位（小写十六进制），用作默认值
 inline std::string hardware_mac6() {
-  std::string m = esphome::get_mac_address_pretty();  // 形如 "EC:D6:1B:3C:A1:5C"
+  std::string m = esphome::get_mac_address_pretty();  // 形如 "XX:XX:XX:XX:XX:XX"
   std::string hex;
   hex.reserve(12);
   for (char c : m) {
@@ -43,7 +43,7 @@ inline std::string mac6() {
 // 设置设备编号（由 on_boot 用本机硬件 MAC 后 6 位写入，与 NVS 保持同步）
 inline void set_mac6(const std::string &v) { mac6_store() = v; }
 
-// 完整 MAC（形如 "EC:D6:1B:3C:A1:5C"），用于首次接入引导页最后一行展示；
+// 完整 MAC（形如 "XX:XX:XX:XX:XX:XX"），用于首次接入引导页最后一行展示；
 // 优先取 NVS 中用户输入并保存的完整 MAC，否则取芯片硬件 MAC。
 inline std::string &mac_full_store() {
   static std::string s_mac_full;

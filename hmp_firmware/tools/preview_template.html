@@ -822,7 +822,7 @@ const PAGE_V2 = (() => {
     {t:'obj', x:16, y:84, w:448, h:88, bg:'#16345C', border:'#34557A', bw:1, radius:6, k:[
       {t:'label', text:'\u{F05A9}', x:14, y:7, font:'mdi_icons', color:'#59D98B'},
       {t:'label', text:'步骤 1 · 连接配网热点', x:44, y:7, font:'ui_font_song_sm', color:'#59D98B'},
-      {t:'label', id:'prov_ssid', text:'热点名称：HMP Hotspot 3ca15c   密码：hmp12345', x:44, y:34, font:'ui_font_small', color:'#FFFFFF'},
+      {t:'label', id:'prov_ssid', text:'热点名称：HMP Hotspot <mac6>   密码：hmp12345', x:44, y:34, font:'ui_font_small', color:'#FFFFFF'},
       {t:'label', text:'手机连上后自动弹出配网页，填入家里 WiFi 密码', x:44, y:58, font:'ui_font_small', color:'#93A9C4'}
     ]},
     {t:'obj', x:16, y:178, w:448, h:114, bg:'#16345C', border:'#34557A', bw:1, radius:6, k:[
@@ -833,7 +833,7 @@ const PAGE_V2 = (() => {
       {t:'label', text:'无需账号密码，浏览器直接打开', x:44, y:74, font:'ui_font_small', color:'#FFFFFF'},
       {t:'label', text:'HA → 设置 → 应用 → ESPHome 采用设备', x:44, y:92, font:'ui_font_small', color:'#93A9C4'}
     ]},
-    {t:'label', id:'prov_mac6', text:'MAC：EC:D6:1B:3C:A1:5C · 设备编号：3ca15c · HMP MQTT 3ca15c', x:16, y:300, font:'ui_font_small', color:'#93A9C4'}
+    {t:'label', id:'prov_mac6', text:'MAC：XX:XX:XX:XX:XX:XX · 设备编号：<mac6> · HMP MQTT <mac6>', x:16, y:300, font:'ui_font_small', color:'#93A9C4'}
   ];
   return out;
 })();
@@ -1751,13 +1751,13 @@ function applyNetwork(){
 function applySystem(){
   // 系统信息页「网络」模拟数据（与 1.0 系统页保持一致）
   txt('sys_ssid', 'HomePortal');
-  txt('sys_ip', '192.168.1.125');
+  txt('sys_ip', '192.168.x.x');
   txt('sys_mac', 'A0:85:E3:2C:7B:14');
   txt('sys_wifi', '-52 dBm');
   txt('sys_uptime', '12天6小时');
   txt('sys_uptime_top_label', '运行: 12天6小时');
   txt('sys_ssid_label', 'SSID: HomePortal');
-  txt('sys_ip_label', 'IP: 192.168.1.125');
+  txt('sys_ip_label', 'IP: 192.168.x.x');
   txt('sys_heap_label', '内存: 128K');
   txt('sys_psram_label', '外存: 2048K');
   txt('sys_loop_label', '循环: 12ms');

@@ -23,15 +23,6 @@
 
 > **硬件资料来源**：HMP 与已归档的姊妹项目 **[HA Home Portal（HPH）](https://github.com/lambilly/HA-Home-Portal)** 使用同一块开发板 ES3C35P。硬件清单 / 引脚定义 / 板级参数 / **天问 ASR-PRO 语音模块** / **电池 ADC 采样** 整理在 [`docs/hardware.md`](docs/hardware.md)，本仓库对应 `ha_mobile_panel/board/board_hmp.yaml`；自 **v2.0.0** 起硬件与固件均由本项目独立维护，HPH（1.0）仓库已归档。
 
-### 在线设备命名（2026-12-31 起）
-
-| 称呼 | MAC 后 6 位 | 硬件 / 固件 | MQTT 根 |
-| --- | --- | --- | --- |
-| **小绿** | `3ca15c` | ES3C35P · HMP 2.0.0 | `esphome/ha-mobile-panel-3ca15c` |
-| **小蓝** | `8d1824` | ES3C35P · HMP 2.0.0 | `esphome/ha-mobile-panel-8d1824` |
-
-同一套 2.0 UI 另有一台 **HMP-LB01**（不同硬件：HSR 屏 ST7796S SPI + FT6336U + MAX98357A），独立项目目录 [`D:/HA Mobile Panel LB01`](../HA%20Mobile%20Panel%20LB01)，MQTT 根 `esphome/ha-mobile-panel-lb01-<mac6>`；凡涉及 UI 的改动同步 LB01。
-
 ### 功能一览
 
 - **480×320 横屏 UI**：首页（64px 大时钟 + 农历 + 天气、场景宫格、顶栏三状态图标）+ 场景 / 灯光 / 窗帘 / 空调 / 音乐二级页 + 通知页 + 设置页（含 6 个设置子页）

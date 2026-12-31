@@ -87,7 +87,7 @@ lvgl:
                 id: prov_ssid
                 x: 44
                 y: 34
-                text: "热点名称：HMP Hotspot 3ca15c   密码：hmp12345"
+                text: "热点名称：HMP Hotspot <mac6>   密码：hmp12345"
                 text_font: ui_font_small
                 text_color: 0xFFFFFF
             - label:
@@ -149,6 +149,6 @@ lvgl:
             id: prov_mac6
             x: 16
             y: 300
-            text: "MAC：EC:D6:1B:3C:A1:5C · 设备编号：3ca15c · HMP MQTT 3ca15c"
+            text: "MAC：XX:XX:XX:XX:XX:XX · 设备编号：<mac6> · HMP MQTT <mac6>"
             text_font: ui_font_small
             text_color: 0x93A9C4

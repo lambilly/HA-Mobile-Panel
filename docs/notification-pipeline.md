@@ -12,10 +12,10 @@ flowchart LR
   C --> D["Node-RED<br/>events:state 触发"]
   D --> E["属性获取<br/>归一化 + 15s 去抖"]
   E --> F["拼装与清洗<br/>字符集 / 图标 / 折行 / 截断"]
-  F --> G1["补 mac · 小绿 3ca15c"]
-  F --> G2["补 mac · 小蓝 8d1824"]
-  G1 --> H1["MQTT out<br/>esphome/ha-mobile-panel-3ca15c/cmd/notify"]
-  G2 --> H2["MQTT out<br/>esphome/ha-mobile-panel-8d1824/cmd/notify"]
+  F --> G1["补 mac · 面板 A"]
+  F --> G2["补 mac · 面板 B"]
+  G1 --> H1["MQTT out<br/>esphome/ha-mobile-panel-XXXXXX/cmd/notify"]
+  G2 --> H2["MQTT out<br/>esphome/ha-mobile-panel-XXXXXX/cmd/notify"]
   H1 --> I["ESPHome on_message<br/>esphome/+/cmd/notify"]
   H2 --> I
   I --> J["mac 校验 → ns_notify::push<br/>30 槽环形缓冲"]
@@ -92,8 +92,8 @@ data:
 流节点组成（从左到右）：
 
 ```
-通知推屏(events:state) → 属性获取(function) → 拼装与清洗(function) → 补 mac · 3ca15c(function) → MQTT → HMP 小绿(mqtt out)
-                                                                     └→ 补 mac · 8d1824(function) → MQTT → HMP 小蓝(mqtt out)
+通知推屏(events:state) → 属性获取(function) → 拼装与清洗(function) → 补 mac · 面板 A(function) → MQTT → HMP 面板 A(mqtt out)
+                                                                     └→ 补 mac · 面板 B(function) → MQTT → HMP 面板 B(mqtt out)
 ```
 
 ### 2.1 通知推屏（events:state）
@@ -150,17 +150,17 @@ data:
 清洗结果同时进两条分支，每条一个 function 把 `mac` 写进载荷，再接一个 MQTT out 节点：
 
 ```js
-// 补 mac · 3ca15c（另一条分支把 mac 改成 8d1824）
+// 补 mac · 面板 A（另一条分支填面板 B 的 <mac6>）
 const o = JSON.parse(msg.payload);
-o.mac = "3ca15c";
+o.mac = "<mac6>";
 msg.payload = JSON.stringify(o);
 return msg;
 ```
 
 | 节点 | 主题 | QoS | Retain |
 | --- | --- | --- | --- |
-| MQTT → HMP 小绿（面板 A） | `esphome/ha-mobile-panel-3ca15c/cmd/notify` | 1 | false |
-| MQTT → HMP 小蓝（面板 B） | `esphome/ha-mobile-panel-8d1824/cmd/notify` | 1 | false |
+| MQTT → 面板 A | `esphome/ha-mobile-panel-<mac6>/cmd/notify` | 1 | false |
+| MQTT → 面板 B | `esphome/ha-mobile-panel-<mac6>/cmd/notify` | 1 | false |
 
 - **为什么 payload 必须带 mac**：固件订阅的是通配主题 `esphome/+/cmd/notify`（所有面板都能收到 broker 的这一层），靠载荷里的 `"mac"` 与自身编号（NVS 存的 MAC 后 6 位）比对来决定收不接收。只改主题不加 mac 会被静默丢弃。
 - **为什么主题也要按设备分开**：固件同时按自身编号发布状态/日志到 `esphome/ha-mobile-panel-<mac6>/…`，主题分设备互不串；QoS 1 且不 retain（通知是瞬时事件，不需要 broker 回放）。
@@ -188,8 +188,8 @@ return msg;
 
 ```bash
 mosquitto_pub -h <broker> -p 1883 -q 1 \
-  -t "esphome/ha-mobile-panel-3ca15c/cmd/notify" \
-  -m '{"mac":"3ca15c","title":"测试通知","message":"来自命令行的测试","ts":1798599241}'
+  -t "esphome/ha-mobile-panel-<mac6>/cmd/notify" \
+  -m '{"mac":"<mac6>","title":"测试通知","message":"来自命令行的测试","ts":1798599241}'
 ```
 
 ---

@@ -6,7 +6,7 @@
 #     2) 触发 hmp_notify / hmp_screen_notify 事件（event_data 里带 title / message）
 #   载荷用 to_json 生成，避免引号/换行转义把 JSON 弄坏；也兼容纯文本正文
 #   ★ Node-RED 等外部推送：发 esphome/ha-mobile-panel-<mac6>/cmd/notify（QoS1 不 retain），
-#     载荷 JSON 必须带 mac（3ca15c / 8d1824），固件按 mac 过滤；给两台就发两条。
+#     载荷 JSON 必须带 mac（<mac6>），固件按 mac 过滤；给两台就发两条。
 #   ★ R79：实测 NR 的 NOTIFY 已按 per-device 主题发出（mac 后缀正确），但载荷只有
 #     {title,message,ts} 没有 mac，固件 R72 起「无 mac 即丢」→ 屏收不到。
 #     本包新增 automation.hmp_notify_nr_mac_inject：监听同主题，缺 mac 时按主题里的
@@ -19,7 +19,7 @@
 #     的「枚举在线面板分发给两台」分支删除（连同 states 枚举）；broker 上旧单根
 #     esphome/ha-mobile-panel/* 的 19 条 retained 残留也已清除。
 #     脚本 hmp_notify_to_screen（HA 侧主动推送用）保持不变，仍按 *_online 实体枚举两台。
-#   ★ R83：NR 侧已改为在载荷里直接带 mac（{"mac":"3ca15c",...}），automation
+#   ★ R83：NR 侧已改为在载荷里直接带 mac（{"mac":"<mac6>",...}），automation
 #     hmp_notify_nr_mac_inject（R79 临时补 mac 转发）整段删除。外部推送请保证两件事：
 #     主题 = esphome/ha-mobile-panel-<mac6>/cmd/notify，载荷 JSON 带 "mac":"<mac6>"（6 位小写）。
 # ==========================================================

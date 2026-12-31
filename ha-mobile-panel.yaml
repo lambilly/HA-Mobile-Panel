@@ -244,9 +244,9 @@ mqtt:
     #   R73：不再写 device.connections（MAC）——旧版固定 discovery 曾在 HA 里把两块板的 MAC
     #   聚到同一台设备，导致「只显示 1 台、每种实体 3 份」。
     #   R76：identifiers 由 hmp_remote_<mac6> 改为 hmp_panel_<mac6>——旧合并设备（id 85b3…，同时挂着
-    #   hmp_remote / hmp_remote_3ca15c / hmp_remote_8d1824 三个 identifiers）会把仍用 hmp_remote_<mac6>
+    #   hmp_remote / hmp_remote_<mac6> 三个 identifiers）会把仍用 hmp_remote_<mac6>
     #   的新 discovery 继续吸进同一台设备；换全新命名空间后 HA 只能各自新建·
-    #   HMP MQTT 3ca15c / HMP MQTT 8d1824 两台独立设备（各 3 实体）。
+    #   HMP MQTT <mac6> 两台独立设备（各 3 实体）。
     #   旧合并设备需在 HA 设备页删除。（R78：一次性清理脚本 hmp_clear_legacy_discovery 已用完下线删除）
     - mqtt.publish:
         topic: !lambda 'return "homeassistant/binary_sensor/hmp_mqtt_" + hmp::mac6() + "_online/config";'
