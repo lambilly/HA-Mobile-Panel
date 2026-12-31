@@ -211,7 +211,7 @@ wifi:
 
 captive_portal:
 
-# 首次接入引导：HA 手机端蓝牙 Improv 配网 + USB 串口 Improv 配网（与 HCP 发行版同源）
+# 首次接入引导：HA 手机端蓝牙 Improv 配网 + USB 串口 Improv 配网（与 HCP 同源）
 improv_ble:
   authorizer: none
 improv_serial:
