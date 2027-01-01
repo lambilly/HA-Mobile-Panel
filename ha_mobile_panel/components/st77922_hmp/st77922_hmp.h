@@ -28,15 +28,37 @@ class ST77922Touchscreen : public Touchscreen, public i2c::I2CDevice {
   // 连续读失败计数，用于避免日志刷屏
   uint16_t read_fail_count_{0};
 
-  // ---- 幽灵触摸防护（EMI 两帧确认）----
-  // 车载环境（热点手机贴屏发射 / 车载电源纹波）会在 I2C 数据上产生单帧毛刺，
-  // 旧驱动一帧合格就上报，表现为无人触摸时页面乱切。
-  // 策略：未确认前先记候选点，下一帧坐标仍相近才上报；确认后连续报直到抬起。
+  // ---- 上电冷静期（断电重启后按键自己乱跳乱按）----
+  // 冷启动瞬间 3.3V 电源与 TDDI 触摸控制器尚未稳定，I2C 上会出现连续多帧
+  // "坐标看似合理"的假触点，两帧空间一致防幽灵也拦不住，表现为开机后页面/按键
+  // 自己乱跳约 1~2 秒后恢复。setup() 记起点，期间照常读以排空 FIFO 但不上报。
+  static const uint32_t BOOT_SETTLE_MS = 1500;
+  uint32_t boot_ms_{0};
+  bool boot_settle_active_{true};
+
+  // ---- 幽灵触摸防护（EMI 多帧确认 + 同坐标连点风暴抑制）----
+  // 车载环境（热点手机贴屏发射 / 车载电源纹波）会在 I2C 数据上产生假触点：
+  //   · 单帧毛刺：一帧合格就上报会导致无人触摸时页面乱切
+  //   · 持续稳定假触点：相邻两帧坐标也一致，旧两帧确认照样放行，并按住→松开
+  //     的节律反复点击同一格（表现为次卧床头灯自己被 toggle）
+  // 策略：未确认前先记候选点，连续 CONFIRM_FRAMES 帧坐标相近才上报；
+  //   同坐标区域在 GHOST_WINDOW_MS 内重复按下达到 GHOST_LIMIT 次即判定假触点风暴，
+  //   锁定 GHOST_LOCK_MS 不上报并打日志。
+  static const uint8_t CONFIRM_FRAMES = 3;          // 30ms/帧 → 90ms 确认
+  static const uint32_t GHOST_WINDOW_MS = 3000;
+  static const uint8_t GHOST_LIMIT = 3;
+  static const uint32_t GHOST_LOCK_MS = 5000;
   bool phantom_pending_valid_{false};   // 有候选点待确认
   int16_t phantom_pending_x_{0};        // 候选点坐标（原生竖屏系）
   int16_t phantom_pending_y_{0};
-  bool touch_confirmed_{false};         // 当前触摸已通过两帧确认
+  uint8_t confirm_frames_{0};           // 连续相近坐标帧数
+  bool touch_confirmed_{false};         // 当前触摸已通过多帧确认
   uint16_t phantom_count_{0};           // 被过滤掉的候选数（诊断用）
+  uint32_t last_press_ms_{0};           // 上一次确认按压时刻
+  int16_t last_press_x_{0};
+  int16_t last_press_y_{0};
+  uint8_t repeat_press_count_{0};       // 窗口内同区域确认按压次数
+  uint32_t ghost_lock_until_ms_{0};     // 假触点风暴锁定截止时刻（0=未锁）
 
   // ---- 释放消抖（防一次按压被拆成两次 click）----
   // 故障现象：音乐播放/暂停键（on_click + toggle）有时按一下没反应——

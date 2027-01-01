@@ -1467,7 +1467,7 @@ text_sensor:
     bssid:
       name: "WiFi BSSID"
   # ASR-PRO 串口指令（按行收，\r 行尾）。internal 不走 Native API；
-  #   指令统一发 MQTT esphome/ha-mobile-panel/asr，HA 侧建 MQTT 实体
+  #   指令统一发 MQTT <root>/state/asr（<root>=esphome/ha-mobile-panel-<mac6>），HA 侧建 MQTT 实体
   #   sensor.ha_mobile_panel_mqtt_asr_cmd，NR / 自动化只订阅这一个数据源（与 HPH 1.0 一致）
   - platform: uart_read_line_sensor
     id: hmp_asr_cmd
@@ -1735,7 +1735,7 @@ script:
                 announcement: true
 
   # ASR 指令统一调度：串口 ASR-PRO 与 MQTT cmd/asr 远程入口共用同一套逻辑（移植自 HPH 1.0）
-  #   全量上报 MQTT esphome/ha-mobile-panel/asr；PAGE_* 切页（熄屏先唤醒）；SCREEN_SLEEP 熄屏
+  #   全量上报 MQTT <root>/state/asr（<root>=esphome/ha-mobile-panel-<mac6>）；PAGE_* 切页（熄屏先唤醒）；SCREEN_SLEEP 熄屏
   - id: hmp_asr_dispatch
     mode: restart
     parameters:

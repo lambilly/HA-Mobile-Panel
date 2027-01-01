@@ -67,6 +67,10 @@ void ST77922Touchscreen::setup() {
   }
   ESP_LOGI(TAG, "Max touch points: %u (drain %u bytes per poll)", this->max_points_,
            (unsigned) (this->max_points_ * POINT_SIZE));
+
+  // 上电冷静期起点（含复位等待 100ms 之后），避免冷启动瞬态假触点触发 LVGL 点击
+  this->boot_ms_ = millis();
+  this->boot_settle_active_ = true;
 }
 
 void ST77922Touchscreen::update_touches() {
@@ -81,6 +85,23 @@ void ST77922Touchscreen::update_touches() {
   if (burst > BURST_MAX) {
     return;
   }
+
+  // 上电冷静期：照常突发读排空 TDDI FIFO，但不向 LVGL 上报任何触点，
+  // 同时清掉幽灵候选/确认态，避免刚恢复输入时残留旧坐标造成一次误点击。
+  if (this->boot_settle_active_) {
+    if (millis() - this->boot_ms_ < BOOT_SETTLE_MS) {
+      if (this->read_register16(REG_TOUCH_INFO, buf, burst) == i2c::ERROR_OK) {
+        this->phantom_pending_valid_ = false;
+        this->touch_confirmed_ = false;
+        this->confirm_frames_ = 0;
+        this->release_frames_ = 0;
+      }
+      return;
+    }
+    this->boot_settle_active_ = false;
+    ESP_LOGI(TAG, "Touch boot settle done (%u ms), input enabled", (unsigned) BOOT_SETTLE_MS);
+  }
+
   if (this->read_register16(REG_TOUCH_INFO, buf, burst) != i2c::ERROR_OK) {
     this->read_fail_count_++;
     if (this->read_fail_count_ % 100 == 1) {
@@ -107,6 +128,7 @@ void ST77922Touchscreen::update_touches() {
     // 连续 RELEASE_FRAMES 帧无点：判定真松手，清掉候选点与确认态
     this->phantom_pending_valid_ = false;
     this->touch_confirmed_ = false;
+    this->confirm_frames_ = 0;
     this->release_frames_ = 0;
     return;  // 交给基类判定为"抬起"
   }
@@ -153,6 +175,7 @@ void ST77922Touchscreen::update_touches() {
       this->release_frames_ = 0;
       this->touch_confirmed_ = false;
       this->phantom_pending_valid_ = false;
+      this->confirm_frames_ = 0;
       return;
     }
 
@@ -163,9 +186,10 @@ void ST77922Touchscreen::update_touches() {
         this->phantom_pending_valid_ = true;
         this->phantom_pending_x_ = tx;
         this->phantom_pending_y_ = ty;
+        this->confirm_frames_ = 1;
         return;
       }
-      // 第二帧：与候选点相差 >64px（原生系）视为随机毛刺，丢弃并重新记候选
+      // 后续帧：与候选点相差 >64px（原生系）视为随机毛刺，丢弃并重新记候选
       const int16_t dx = tx - this->phantom_pending_x_;
       const int16_t dy = ty - this->phantom_pending_y_;
       if (dx > 64 || dx < -64 || dy > 64 || dy < -64) {
@@ -176,9 +200,44 @@ void ST77922Touchscreen::update_touches() {
         }
         this->phantom_pending_x_ = tx;
         this->phantom_pending_y_ = ty;
+        this->confirm_frames_ = 1;
         return;
       }
-      // 两帧一致，确认
+      // 连续 CONFIRM_FRAMES 帧坐标相近才确认，过滤持续瞬态假触点
+      if (++this->confirm_frames_ < CONFIRM_FRAMES)
+        return;
+      this->confirm_frames_ = 0;
+
+      // 同坐标连点风暴抑制：稳定假触点会按「按住→松开」节律反复点同一格
+      const uint32_t now = millis();
+      if (this->ghost_lock_until_ms_ != 0) {
+        if (now < this->ghost_lock_until_ms_) {
+          this->phantom_pending_valid_ = false;
+          return;
+        }
+        this->ghost_lock_until_ms_ = 0;
+        this->repeat_press_count_ = 0;
+      }
+      const int16_t sx = tx - this->last_press_x_;
+      const int16_t sy = ty - this->last_press_y_;
+      const bool same_spot = (sx >= -48 && sx <= 48 && sy >= -48 && sy <= 48);
+      if (same_spot && now - this->last_press_ms_ < GHOST_WINDOW_MS) {
+        this->repeat_press_count_++;
+        if (this->repeat_press_count_ >= GHOST_LIMIT) {
+          this->ghost_lock_until_ms_ = now + GHOST_LOCK_MS;
+          this->repeat_press_count_ = 0;
+          this->phantom_pending_valid_ = false;
+          ESP_LOGW(TAG, "Ghost touch storm locked (%d,%d) for %u ms", tx, ty,
+                   (unsigned) GHOST_LOCK_MS);
+          return;
+        }
+      } else {
+        this->repeat_press_count_ = 1;
+      }
+      this->last_press_ms_ = now;
+      this->last_press_x_ = tx;
+      this->last_press_y_ = ty;
+
       this->touch_confirmed_ = true;
       this->phantom_pending_valid_ = false;
     }

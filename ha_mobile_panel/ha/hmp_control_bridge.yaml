@@ -142,9 +142,12 @@ automation:
         - media_player.hifi_usb_audio
         - switch.cmpower_w1_slave_switch
     actions:
-      # R72：+ 独占一层会收到其它 ESPHome 设备的 state/set，先按 HMP 主题前缀过滤
+      # R72/R101：+ 独占一层会收到其它 ESPHome 设备的 state/set；只收 HMP 主题，排除 LB01 前缀避免双份执行
       - condition: template
-        value_template: "{{ trigger.topic.startswith('esphome/ha-mobile-panel') }}"
+        value_template: >-
+          {{ (trigger.topic.startswith('esphome/ha-mobile-panel-')
+              and not trigger.topic.startswith('esphome/ha-mobile-panel-lb01'))
+             or trigger.topic == 'esphome/ha-mobile-panel/state/set' }}
       - choose:
           # ---------- 设备能力适配（固件只发语义意图，这里落到真正可用的服务） ----------
           # 晾衣架：xiaomi_home 的 cover 只暴露了精简能力，open/close/stop 全部报
