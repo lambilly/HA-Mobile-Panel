@@ -12,7 +12,7 @@
 #     cmd/   = HA → 屏   frame / notify / asr / ack（屏用 esphome/+/cmd/* 订阅并按 payload.mac 过滤）
 #     state/ = 屏 → HA   logs / heartbeat / reset_reason / set / asr
 #   UI：页面 YAML 见 ha_mobile_panel/ui_ha_mobile_panel/；资源见 ha_mobile_panel/assets/
-#   ★ 固件版本：v2.0.0-R4（20270101-R4）——与 LB01 同号；每次改动 R 号递增并同步全部版本标识，见 project.version
+#   ★ 固件版本：v2.0.0-R5（20270101-R5）——与 LB01 同号；每次改动 R 号递增并同步全部版本标识，见 project.version
 #   HA 侧配套包见 ha_mobile_panel/ha/，实体清单集中在 hmp_display_push.yaml 的 SLOT 表
 #   目录约定：本主配置位于 esphome 根目录，其余全部位于 ha_mobile_panel/ 下
 # ==========================================================
@@ -63,9 +63,9 @@ esphome:
   project:
     # ESPHome 2026.12：project.name 必须为「命名空间.项目名」格式
     name: "hmp.ha_mobile_panel"
-    version: "v2.0.0-R4"
+    version: "v2.0.0-R5"
   # 2026.12 起 esphome: 不再支持 device_description，改用 comment（HA 设备信息展示）
-  comment: "HMP v2.0.0-R4 · ES3C35P 480x320 · ST77922 TDDI · ES8311"
+  comment: "HMP v2.0.0-R5 · ES3C35P 480x320 · ST77922 TDDI · ES8311"
   includes:
     - ha_mobile_panel/include/hmp_theme.h
     - ha_mobile_panel/include/hmp_notify_store.h
@@ -1420,10 +1420,6 @@ uart:
     stop_bits: 1
 
 sensor:
-  - platform: debug
-    loop_time:
-      id: hmp_loop_time
-      name: "Loop Time"
   - platform: uptime
     id: hmp_uptime
     name: "Uptime"
@@ -1468,8 +1464,6 @@ text_sensor:
     ssid:
       id: hmp_wifi_ssid
       name: "WiFi SSID"
-    bssid:
-      name: "WiFi BSSID"
   # ASR-PRO 串口指令（按行收，\r 行尾）。internal 不走 Native API；
   #   指令统一发 MQTT <root>/state/asr（<root>=esphome/ha-mobile-panel-<mac6>），HA 侧建 MQTT 实体
   #   sensor.ha_mobile_panel_mqtt_asr_cmd，NR / 自动化只订阅这一个数据源（与 HPH 1.0 一致）
@@ -1786,6 +1780,20 @@ script:
                 media_file: snd_ding
                 announcement: true
 
+  # 2027-01-02：唤醒行（LISTEN / asrpro:listening）的反馈音延后播放。
+  #   HMP 的 QSPI 屏走 SPI DMA，常态 internal/DMA 空闲仅约 13KB、历史最低 0.9~1.4KB；
+  #   语音唤醒时若 ding 的 I2S DMA 描述符分配与 wake_screen 的整页重绘/QSPI 刷新挤在同一轮，
+  #   会报 [E][spi:186]: Transmit failed - err 101（ESP_ERR_NO_MEM），画面不刷新，
+  #   首页「语音助手」状态便停在「空闲」。这里把 ding 交给独立脚本延后，不阻塞 dispatch，
+  #   wake_screen 立即执行，音频与显示 DMA 错峰。LB01（ST7796S，dma_min≈35KB）无此瓶颈，不同步。
+  - id: hmp_asr_ack_deferred
+    mode: restart
+    then:
+      - delay: 400ms
+      - script.execute:
+          id: hmp_play_ack
+          ack: 'asr'
+
   # ASR 指令统一调度：串口 ASR-PRO 与 MQTT cmd/asr 远程入口共用同一套逻辑（移植自 HPH 1.0）
   #   全量上报 MQTT <root>/state/asr（<root>=esphome/ha-mobile-panel-<mac6>）；PAGE_* 切页（熄屏先唤醒）；SCREEN_SLEEP 熄屏
   - id: hmp_asr_dispatch
@@ -1806,15 +1814,26 @@ script:
                 retain: true   # HA 重启后重新订阅可回放最后状态，不再显示未知
       # --- 反馈音：非 idle 行都嘀一声（复刻 hmp「每条指令都嘀」，2026-12-03）---
       #   idle 是 ASR-PRO 的空闲行，静默；其余行（listening/真实指令/远程指令）均响 ding
+      #   唤醒行改走 hmp_asr_ack_deferred（延后 400ms），与下面的亮屏重绘错峰，避免 SPI DMA err 101
       - if:
           condition:
             lambda: 'return asrtext.find("idle") == std::string::npos && asrtext.find_first_not_of(" \r\n\t") != std::string::npos;'
           then:
-            - script.execute:
-                id: hmp_play_ack
-                ack: 'asr'
+            - if:
+                condition:
+                  lambda: 'return (asrtext == "LISTEN" || asrtext.find("LISTEN") != std::string::npos || asrtext.find("listening") != std::string::npos) && (id(hmp_screen_off) || id(hmp_standby)) && id(lvgl_ready);'
+                then:
+                  - script.execute: hmp_asr_ack_deferred
+                else:
+                  - script.execute:
+                      id: hmp_play_ack
+                      ack: 'asr'
       # --- 唤醒词：点亮屏幕（兼容 asrpro:listening 与 LISTEN）---
-      #   ding 已由上面的「非 idle 行统一反馈」处理，这里只负责亮屏
+      #   语音/远程唤醒不是触摸按压，不需要「抑制这一按产生点击」，必须先清
+      #   hmp_wake_suppress：否则触摸唤醒遗留的抑制标志（抬手事件丢失时只在
+      #   on_release 清除）会让 wake_screen 跳过 lvgl.resume，熄屏时的 lvgl.pause
+      #   残留 → 背光亮但画面停刷（时间停在熄屏前、首页状态不出现「聆听中」）。
+      #   与通知唤醒分支（hmp_wake_notify）的处理保持一致。
       - if:
           condition:
             lambda: 'return id(hmp_wake_voice) && (asrtext == "LISTEN" || asrtext.find("LISTEN") != std::string::npos || asrtext.find("listening") != std::string::npos);'
@@ -1823,6 +1842,7 @@ script:
                 condition:
                   lambda: 'return (id(hmp_screen_off) || id(hmp_standby)) && id(lvgl_ready);'
                 then:
+                  - globals.set: {id: hmp_wake_suppress, value: 'false'}
                   - script.execute: wake_screen
       # --- 切页（熄屏时先唤醒再切）---
       - if:
